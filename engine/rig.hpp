@@ -50,12 +50,16 @@ inline Joint periodic(const Joint& a,const Joint& b,const Joint& c,const Joint& 
 // Small additive offsets on animated joints, all expressed in model space.
 // yaw about Z, pitch about X (positive looks down), roll about Y.
 struct Articulation {
- float headPitch=0,headRoll=0,hips=0,withdraw=0,breathe=0,chest=0,neck=0,jaw=0;
+ float headPitch=0,headRoll=0,neckYaw=0,hips=0,withdraw=0,breathe=0,chest=0,neck=0,jaw=0;
  float step=0,beat=0,slap=0,paddle=0;
  Vec toe[4]{};float flex[4]{};
  float earPitch=0,earBend=0,earTilt=0,earEnd=0;
  float curl[7]{},lift[7]{};
  float flick[2]{},after[2]{},paw=0,fin=0;
+ float earSupport[2]{},flipperRoom=0,tagSpread=0,glidePitch=0;
+ // Local rotations, in radians about the model axes, around the live
+ // shoulder and elbow. A paw can finish a wave after the arm settles.
+ Vec arm[2]{},elbow[2]{},bud{};
 };
 struct Mat{
  float a[3][4];
@@ -101,9 +105,8 @@ struct Shader{int type,ref[4];Vec palette[4];};
 static_assert(sizeof(Joint)==40&&sizeof(Shader)==68&&sizeof(Bone)==56&&sizeof(Vertex)==52&&sizeof(Triangle)==8);
 struct Reader{
  const BYTE* pos=nullptr;size_t left=0;
-#ifdef TRAIL_PORTABLE
  Reader(const BYTE* bytes,size_t count):pos(bytes),left(count){}
-#else
+#ifndef TRAIL_PORTABLE
  explicit Reader(int id){
   HMODULE me=GetModuleHandleW(nullptr);auto r=FindResourceW(me,MAKEINTRESOURCEW(201+id),RT_RCDATA);
   if(r){left=SizeofResource(me,r);pos=(const BYTE*)LockResource(LoadResource(me,r));}
@@ -138,22 +141,36 @@ struct RawImage{
 #endif
 struct Mip{
  int w=0,h=0;vector<C> pixels;
- Vec sample(float u,float v)const{
+ template<class Filter> auto filter(float u,float v,Filter combine)const{
   float s=u*w-.5f,t=v*h-.5f;
-  int i=int(floor(s)),j=int(floor(t));s-=i;t-=j;
+  int i=int(s),j=int(t);i-=s<i;j-=t<j;s-=i;t-=j;
   int a=i&(w-1),b=(i+1)&(w-1),c=(j&(h-1))*w,d=((j+1)&(h-1))*w;
-  return mix(mix(vec(pixels[a+c]),vec(pixels[b+c]),s),mix(vec(pixels[a+d]),vec(pixels[b+d]),s),t);
+  return combine(pixels[a+c],pixels[b+c],pixels[a+d],pixels[b+d],s,t);
+ }
+ Vec sample(float u,float v)const{
+  return filter(u,v,[](C a,C b,C c,C d,float s,float t){
+   return mix(mix(vec(a),vec(b),s),mix(vec(c),vec(d),s),t);
+  });
  }
 };
 struct Material{
  int kind=0;vector<Mip> levels;
-#ifdef TRAIL_PORTABLE
- void create(Reader& r){
+ void create(Reader& r,bool chestnut){
   kind=r.next<int>();int w=r.next<int>(),h=r.next<int>();
   if(w<1||h<1||w>512||h>512||(w&(w-1))||(h&(h-1)))invalidData("bad baked material");
   levels.reserve(12);levels.emplace_back();
   auto& first=levels.back();first.w=w;first.h=h;r.read(first.pixels,w*h);
-#else
+  // Lift only the middle browns of the coat, before deriving the mips.
+  // Preserve the dark ears, ink, cream ruff and the separate eye atlas.
+  if(chestnut&&kind==0)for(auto& texel:first.pixels){
+   Vec c=vec(texel);
+   float mid=smooth(65,124,c.x)*(1-smooth(187,230,c.x));
+   float warm=smooth(13,34,c.x-c.y)*smooth(10,32,c.y-c.z);
+   texel=(texel&0xff000000u)|(c+Vec{10,9,7}*(mid*warm)).color();
+  }
+  finish(w,h);
+ }
+#ifndef TRAIL_PORTABLE
  void create(const Shader& sh,const vector<RawImage>& raw){
   kind=sh.type;
   const RawImage &base=raw[sh.ref[0]];
@@ -181,7 +198,10 @@ struct Material{
    if(ao)color=color*(.43f+.57f*((ao->at(x,y,w,h)&255)/255.f));
    first.pixels[y*w+x]=color.color();
   }
+  finish(w,h);
+ }
 #endif
+ void finish(int w,int h){
   while(w>4&&h>4){
    auto& src=levels.back().pixels;Mip dst;
    w/=2;h/=2;dst.w=w;dst.h=h;dst.pixels.resize(w*h);
@@ -262,8 +282,11 @@ struct LegChain{
  }
 };
 struct Rig{
- int id=0,nb=0;vector<Bone> bones;vector<Vertex> vertices;vector<Triangle> faces;
- vector<Material> surfaces;vector<BYTE> parts;vector<int> grips,lids[2],support;std::map<int,Clip> clips;
+ int id=0,nb=0;uint32_t revision=0;vector<Bone> bones;vector<Vertex> vertices;vector<Triangle> faces;
+ vector<Material> surfaces;vector<BYTE> parts;vector<int> grips,lids[2],support,crown;std::map<int,Clip> clips;
+ // Only the small set of soft vertices that may touch the cheek/floor.
+ vector<int> contacts[2];
+ static Vec earPivot(int ear){return {ear?-.062f:.062f,.253f,.082f};}
  // Area-weighted sockets on the red cheek markings of the original
  // head texture. Locate them once in bind space, before any animation.
  Vec cheek[2]{},facing[2]{};
@@ -277,8 +300,9 @@ struct Rig{
    if(vertices.size()>=65535)invalidData("Vine mesh overflow");
    Vertex v=vertices[i],b=vertices[j];
    v.pos=mix(v.pos,b.pos,.5f);
-   Vec center{v.pos.x<0?-.1196f:.1196f,v.pos.y,-.02205f};
-   v.pos=center+(v.pos-center).unit()*.0105f;
+   float s=signf(v.pos.x);
+   Vec center=id==Snivy?Vec{s*.028f,v.pos.y,.00775f}:Vec{.1196f*s,v.pos.y,-.02205f};
+   v.pos=center+(v.pos-center).unit()*(id==Snivy?.0061f:.0105f);
    v.norm=(v.norm+b.norm).unit();
    v.u=(v.u+b.u)*.5f;v.v=(v.v+b.v)*.5f;
    uint16_t n=uint16_t(vertices.size());
@@ -292,7 +316,7 @@ struct Rig{
    for(int k=0;k<3;k++){
     uint16_t a=f.v[k],b=f.v[(k+1)%3],c=f.v[(k+2)%3];
     float u=vertices[a].pos.y,v=vertices[b].pos.y,w=vertices[c].pos.y;
-    if(abs(v-w)>.001f||abs(u-v)<.044f||max(u,v)>1.357f)continue;
+    if(abs(v-w)>.001f||abs(u-v)<.044f||max(u,v)>(id==Snivy?1.215f:1.357f))continue;
     auto j=mid(a,b),l=mid(a,c);
     faces[i]={{a,j,l},f.mat,f.flags};
     faces.push_back({{j,b,c},f.mat,f.flags});
@@ -323,38 +347,57 @@ struct Rig{
    facing[k]=facing[k].unit();
   }
  }
-#ifdef TRAIL_PORTABLE
  void load(int idx,const BYTE* bytes,size_t count){
-  id=idx;Reader r(bytes,count);
-  if(memcmp(r.take(8),"TRAIL2M1",8)||r.next<int>()!=themes[id].dex)invalidData("Unknown model");
-#else
- void load(int idx,IWICImagingFactory* factory){
-  id=idx;Reader r(id);
-  if(memcmp(r.take(8),"PETRIG04",8)||r.next<int>()!=themes[id].dex)invalidData("Wrong pack");
+  Reader r(bytes,count);loadBody(idx,r
+#ifndef TRAIL_PORTABLE
+    ,nullptr
 #endif
-  nb=r.next<int>();int nv=r.next<int>(),nt=r.next<int>(),nm=r.next<int>(),ni=r.next<int>(),nc=r.next<int>();
-  if(nb<1||nb>maxBones||nm<1||nm>32||nc<1||nc>100||ni>96)invalidData("Invalid pack");
-  r.read(bones,nb);r.read(vertices,nv);r.read(faces,nt);
-#ifdef TRAIL_PORTABLE
-  surfaces.resize(nm);
-  for(auto& m:surfaces)m.create(r);
+  );
+ }
+#ifndef TRAIL_PORTABLE
+ void load(int idx,IWICImagingFactory* factory){loadBody(idx,Reader(idx),factory);}
+ void loadBody(int idx,Reader r,IWICImagingFactory* factory){
+  bool baked=!factory;
 #else
-  vector<Shader> shader;r.read(shader,nm);
-  vector<RawImage> raw(ni);
-  for(auto& img:raw){UINT len=r.next<UINT>();img.decode(factory,r.take(len),len);}
+ void loadBody(int idx,Reader r){
+  constexpr bool baked=true;
+#endif
+  id=idx;
+  if(!known(idx)||memcmp(r.take(8),baked?"TRAIL2M1":"PETRIG04",8)||r.next<int>()!=themes[id].dex)invalidData("Wrong pack");
+  nb=r.next<int>();int nv=r.next<int>(),nt=r.next<int>(),nm=r.next<int>(),ni=r.next<int>(),nc=r.next<int>();
+  if(nb<1||nb>maxBones||nv<1||nv>65535||nt<1||nt>140000||nm<1||nm>32||nc<1||nc>100||ni<0||ni>96)invalidData("Invalid pack");
+  r.read(bones,nb);r.read(vertices,nv);r.read(faces,nt);
+  for(int i=0;i<nb;i++)if(bones[i].parent>=i||bones[i].parent< -1)invalidData("Invalid joint");
+  for(auto& v:vertices)for(auto joint:v.bone)if(joint>=nb)invalidData("Invalid skin weight");
   surfaces.resize(nm);
-  for(int i=0;i<nm;++i)surfaces[i].create(shader[i],raw);
+  if(baked){for(auto& m:surfaces)m.create(r,id==Eevee);}
+#ifndef TRAIL_PORTABLE
+  else{
+   vector<Shader> shader;r.read(shader,nm);
+   vector<RawImage> raw(ni);
+   for(auto& img:raw){UINT len=r.next<UINT>();img.decode(factory,r.take(len),len);}
+   for(int i=0;i<nm;++i){
+    for(auto ref:shader[i].ref)if(ref< -1||ref>=ni)invalidData("Invalid texture index");
+    if(shader[i].ref[0]<0)invalidData("Missing albedo");
+    surfaces[i].create(shader[i],raw);
+   }
+  }
 #endif
   parts.resize(nv,0);
   for(const auto& f:faces)for(int k=0;k<3;++k){
    if(f.mat>=nm||f.v[k]>=nv)invalidData("Invalid face");
    auto kind=surfaces[f.mat].kind;auto& v=vertices[f.v[k]];
    if(f.flags)parts[f.v[k]]=v.pos.x>=0?4:3;
-   else if(kind)parts[f.v[k]]=BYTE(kind);
+   else if(kind==1||kind==2)parts[f.v[k]]=BYTE(kind);
+   else if(id==Emolga&&kind==6)parts[f.v[k]]=5;
   }
   for(int j=0;j<nv;++j){
    int tag=bones[vertices[j].bone[0]].tag;
-   if(tag==2)lids[vertices[j].pos.x>0].push_back(j);
+   if(optional(id)&&(tag==1||tag==4||tag==12)&&parts[j]==0)crown.push_back(j);
+   int limb=vertices[j].bone[0];
+   if(id==Piplup&&limb>=15&&limb<=20)contacts[limb>=18].push_back(j);
+   if(id==Eevee&&limb>=8&&limb<=11)contacts[limb>=10].push_back(j);
+   if(tag==2||(id==Emolga&&parts[j]==1))lids[vertices[j].pos.x>0].push_back(j);
    // Ears, tail tips, vines, whiskers and the flame can yield on
    // contact. Never use them as structural support for a resting body.
    bool soft=parts[j]!=0||tag==2||tag==3;
@@ -364,11 +407,11 @@ struct Rig{
     if(t==4||t==5||t==12)soft=true;
    }
    if(!soft)support.push_back(j);
-   bool mouth=(id==Karp||id==Mew||id==Bulb||id==Pika);
+   bool mouth=(id==Karp||id==Mew||id==Bulb||id==Pika||id==Eevee||id==Rowlet||id==Piplup);
    if((mouth&&tag==3)||(!mouth&&tag==7))grips.push_back(j);
   }
   if(id==Pika)findCheeks();
-  if(id==Bulb)refineVines();
+  if(id==Bulb||id==Snivy)refineVines();
   for(int j=0;j<nc;++j){
    int k=r.next<int>();Clip& c=clips[k];
    int n=c.frames=r.next<int>();int changed=r.next<int>();c.duration=r.next<float>();
@@ -379,6 +422,11 @@ struct Rig{
    for(int t=1;t<n;++t)for(int b=0;b<nb;++b)c.data[t*nb+b]=dyn[b]?r.next<Joint>():c.data[b];
   }
   if(r.left||!clips.count(0))invalidData("Incomplete 3D data");
+  if(optional(id)){
+   constexpr int expected[]={41,60,65,49,65,57};
+   if(nb!=expected[id-Count]||!has(30)||!has(100)||!has(281)||!has(550)||!has(461))
+    invalidData("Wrong companion skeleton");
+  }
  }
  bool has(int k)const{return clips.find(k)!=clips.end();}
  const Clip& clip(int k)const{auto a=clips.find(k);return a==clips.end()?clips.at(0):a->second;}
@@ -412,6 +460,23 @@ struct Rig{
  }
  void skin(const Pose& pose,Mat* skinning,float headYaw=0,float tailYaw=0,float tailLift=0,const Articulation& add={})const{
   Mat world[maxBones];LegChain leg;
+  // In both quadrupeds the forelegs are children of the rib cage.
+  // For an additive bow, recover the same ankle the current source clip
+  // would have reached without the bow. Keep the animated stride or
+  // lifted paw as a separate offset, including while the pose fades.
+  const bool braced=onFourFeet(id)&&abs(add.breathe)+abs(add.chest)>.00001f;
+  auto foot=[&](int i,int limb){
+   Vec step=add.toe[limb];
+   if(braced&&limb>=2){
+    Mat spine=world[2]*Mat::local(pose[3]);
+    spine.orient(.15f*headYaw);
+    Mat chest=spine*Mat::local(pose[4]);chest.orient(.19f*headYaw);
+    Mat neutral=chest*Mat::local(pose[i-1])*Mat::local(pose[i]);
+    Vec ankle=Mat::local(pose[i+1]).point(pose[i+2].pos);
+    step+=(neutral.point(ankle)-world[i].point(ankle))*(1.f/themes[id].unit);
+   }
+   return step;
+  };
   for(int i=0;i<nb;++i){
    auto m=Mat::local(pose[i]);int p=bones[i].parent;
    if(i==leg.first+1)world[i]=leg.knee;
@@ -419,6 +484,7 @@ struct Rig{
    else world[i]=p<0?m:(world[p]*m);
    int tag=bones[i].tag;
    Mat& joint=world[i];
+   if(id==Emolga&&i==2)joint.orient(0,add.glidePitch);
    switch(tag){
     case 1:{
      float share=(id==Turtle||id==Karp)?1.f:((id==Mew||id==Ember)?.50f:.66f);
@@ -427,15 +493,15 @@ struct Rig{
     case 3:if(id==Ember)joint.orient(0,add.jaw);break;
     case 8:joint.orient(.15f*headYaw,add.breathe);break;
     case 9:joint.orient(.19f*headYaw,add.chest);break;
-    case 10:joint.orient(.16f*headYaw,add.neck);break;
+    case 10:joint.orient(.16f*headYaw+add.neckYaw,add.neck);break;
     case 11:joint.orient(add.hips);break;
     case 4:{
-     int j=i==(id==Pika?6:7)?0:1;
+     int j=i==(id==Pika?6:id==Eevee?8:id==Jirachi?11:7)?0:1;
      float f=add.flick[j];
      joint.orient(0,add.earPitch+.72f*f,add.earTilt+(j?-f:f));break;
     }
     case 12:{
-     int j=i<9?0:1;
+     int j=i<(id==Eevee?10:id==Jirachi?13:9)?0:1;
      float f=add.after[j];
      joint.orient(0,add.earBend+f,add.earEnd+(j?-f:f));break;
     }
@@ -446,6 +512,16 @@ struct Rig{
      break;
     }
    }
+   constexpr int shoulders[][2]={{37,41},{15,21},{18,23},{15,26},{20,23},{6,11},
+                                    {15,18},{41,45},{39,45},{12,21},{21,24},{26,32}};
+   if(i>=shoulders[id][0]&&i<=shoulders[id][1]+1){
+    int side=i>=shoulders[id][1],link=i-shoulders[id][side];
+    if(link<2){
+     auto offset=link?add.elbow[side]:add.arm[side];
+     joint.orient(offset.z,offset.x,offset.y);
+    }
+   }
+   if(id==Bulb&&i==27)joint.orient(add.bud.z,add.bud.x,add.bud.y);
    if(id<=Ember){
     constexpr int legs[][2]={{45,49},{27,31},{50,55},{37,41}};
     constexpr int arms[][2]={{37,41},{15,21},{18,23},{15,26}};
@@ -455,13 +531,63 @@ struct Rig{
       constexpr float lean[]={-.248f,-.201f,0,-.735f};
       float s=(limb==2?1.f:-1.f);
       joint.orient(0,lean[id]*add.step+s*.106f*add.beat,-s*.039f*add.step);
-     }else if(add.toe[limb].len()>.000015f)
-      leg.solve(joint,pose,i,add.toe[limb],add.flex[limb],themes[id].unit,limb>=2);
+     }else{
+      Vec delta=foot(i,limb);
+      if(delta.len()>.000015f){
+       leg.solve(joint,pose,i,delta,add.flex[limb],themes[id].unit,limb>=2);
+       if(braced&&limb>=2)leg.paw.orient(0,-add.chest-add.breathe);
+      }
+     }
     }
     if((id==Ember||id==Pika)&&i==3){
      joint.orient(0,(id==Ember?.241f:.098f)*add.step,0);
      if(id==Ember)joint.a[1][3]-=.042f*themes[id].unit*add.step;
     }
+   }
+   if(optional(id)){
+    // The landing and the short steps during a drag have to reach the
+    // same feet as the walk cycle, including Eevee's front paws.
+    constexpr int limbs[][4]={
+     {32,37,15,18},{52,56,41,45},{-1,-1,39,45},
+     {30,36,12,21},{52,55,21,24},{39,48,26,32}
+    };
+    auto& limb=limbs[id-Count];
+    int f=i==limb[0]?0:i==limb[1]?1:i==limb[2]?2:i==limb[3]?3:-1;
+    if(f>=0){
+     float sign=(f&1)?-1.f:1.f;
+     if(f>=2&&id!=Eevee){
+      float reach=max(0.f,add.paw*sign);
+      float wing=id==Piplup?.105f:id==Rowlet?.25f:.15f;
+      joint.orient(-.11f*sign*reach,sign*.14f*add.beat-.19f*reach,
+                   -sign*wing*(add.step+.68f*reach));
+     }else if(auto delta=foot(i,f);delta.len()>.000015f){
+      if(id==Rowlet){
+       // A foot is a child of the hip here. Its feather is a sibling,
+       // not the second joint of a human-like knee chain.
+       Vec bias=add.toe[f]*themes[id].unit;
+       auto v=joint.normal(pose[i+2].pos);
+       LegChain::point(joint,v,v+bias);
+       LegChain::moveTo(joint,joint.point({})+bias*.32f);
+      }else{
+       leg.solve(joint,pose,i,delta,add.flex[f],themes[id].unit,f>=2);
+       if(braced&&f>=2)leg.paw.orient(0,-add.chest-add.breathe);
+      }
+     }
+    }
+    if(id==Rowlet&&(i==41||i==50))joint.orient(0,add.flex[i==41?0:1]);
+    if(id==Jirachi){
+     // Hand, tags and streamers all lag the head by different amounts.
+     if(i>=50&&i<=61){
+      int link=(i-50)%6;
+      joint.orient(add.curl[link]+(link?0:tailYaw),add.lift[link],(i<56?1.f:-1.f)*.36f*add.earBend);
+     }
+     if(i==8||i==17||i==22){
+      float outward=i==8?0:(i==17?1.f:-1.f)*add.tagSpread;
+      joint.orient(-.29f*add.curl[2]-.49f*outward,.59f*add.earPitch,.67f*add.earTilt+.044f*outward);
+     }
+    }
+    if(id==Piplup&&i==23)joint.orient(add.curl[0],add.lift[0]);
+    if(id==Snivy&&(i==27||i==29))joint.orient(.061f*add.beat,.085f*add.step);
    }
    if(id==Turtle&&abs(add.paddle)>.00001f){
     if(i==27||i==31)joint.orient(0,(i==27?1.f:-1.f)*add.paddle);
@@ -497,10 +623,57 @@ struct Rig{
     skin.a[2][3]+=target.z*(1-retain);
    }
   }
+  // Solve the hinged ear as one chain after the distal flick. Applying
+  // the constraint before the tip's local bend moved the tip through
+  // the floor on rebound, even when the ear base was planted.
+  if(id==Eevee)for(int j=0;j<2;++j)if(abs(add.earSupport[j])>.00001f){
+   int root=8+j*2;
+   Vec base=skinning[root].point(earPivot(j));
+   Mat hinge={{{1,0,0,0},{0,1,0,0},{0,0,1,0}}};
+   hinge.orient(0,0,add.earSupport[j]);
+   LegChain::moveTo(hinge,base-hinge.normal(base));
+   skinning[root]=hinge*skinning[root];
+   skinning[root+1]=hinge*skinning[root+1];
+  }
+  if(id==Piplup&&add.flipperRoom>.0001f){
+   // The source puts both pivots inside the bib. A head cock and a
+   // second gesture can close what was a valid clearance on either
+   // clip alone. Slide the shoulder along the outside of the collar,
+   // keeping elbow and tip rigidly attached, in the skinned head frame.
+   Vec skull=skinning[5].point({0,.269f,.015f});
+   constexpr float radius=.120f;
+   for(int side=0;side<2;side++){
+    Vec away{side?-.6f:.6f,0,-.8f};
+    int root=15+3*side;
+    float slide=0;
+    for(int index:contacts[side]){
+     const auto& a=vertices[index];Vec p{};float influence=0;
+     for(int k=0;k<4&&a.w[k];++k){
+      int j=a.bone[k];p+=skinning[j].point(a.pos)*a.w[k];
+      if(j>=root&&j<=root+2)influence+=a.w[k];
+     }
+     Vec v=p-skull;float gap=sq(radius)-v.dot(v);
+     if(gap<=0)continue;
+     float dot=v.dot(away);
+     slide=max(slide,(sqrt(sq(dot)+gap)-dot)/max(.5f,influence));
+    }
+    Vec offset=away*(min(.038f,slide)*add.flipperRoom);
+    for(int i=root;i<=root+2;++i){
+     auto& s=skinning[i];s.a[0][3]+=offset.x;s.a[2][3]+=offset.z;
+    }
+   }
+  }
  }
 };
 struct Library{
+ // The original six are permanent. Optional partners occupy one shared
+ // immutable slot. Never grow the resident array with the catalogue.
  array<Rig,Count> rigs;
+#ifndef TRAIL_PORTABLE
+ inline static thread_local std::shared_ptr<const Rig> active;
+#else
+ std::shared_ptr<const Rig> active;
+#endif
 #ifndef TRAIL_PORTABLE
  void load(){
   ComPtr<IWICImagingFactory> f;
@@ -510,5 +683,12 @@ struct Library{
 #endif
 };
 inline Library library;
-inline const Rig& model(int id){return library.rigs[id];}
+inline const Rig& model(int id){
+ if(optional(id)){
+  if(!library.active||library.active->id!=id)invalidData("Mismatched frame and model");
+  return *library.active;
+ }
+ if(!valid(id))invalidData("Invalid companion");
+ return library.rigs[id];
+}
 }

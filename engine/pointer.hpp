@@ -84,10 +84,21 @@ struct InkFrames {
 };
 struct WindowDots {
  InkFrames shapes[Count];
+ int extraId=-1;
+ std::unique_ptr<InkFrames> extra;
+ void select(int id)noexcept{
+  if(!optional(id)){extra.reset();extraId=-1;return;}
+  if(id==extraId)return;
+  try{
+   auto ink=std::make_unique<InkFrames>();
+   if(ink->prepare(themes[id])){extra=move(ink);extraId=id;}
+  }catch(...){}
+ }
  void prepare()noexcept{
   try{for(int i=0;i<Count;i++)shapes[i].prepare(themes[i]);}catch(...){}
  }
  HCURSOR get(int theme,bool link,int frame=0)const{
+  if(optional(theme))return theme==extraId&&extra?extra->at(link,frame):nullptr;
   return shapes[clamp(theme,0,Count-1)].at(link,frame);
  }
 };

@@ -2,8 +2,8 @@
 #pragma code_page(65001)
 101 ICON "poketrail.ico"
 1 VERSIONINFO
- FILEVERSION 2,3,7,0
- PRODUCTVERSION 2,3,7,0
+ FILEVERSION 3,0,0,0
+ PRODUCTVERSION 3,0,0,0
  FILEOS VOS_NT_WINDOWS32
  FILETYPE VFT_APP
 BEGIN
@@ -12,14 +12,14 @@ BEGIN
   BLOCK "080404b0"
   BEGIN
    VALUE "FileDescription", "PokéTrail · 宝可梦 3D 指针\0"
-   VALUE "FileVersion", "2.3.7\0"
+   VALUE "FileVersion", "3.0.0\0"
    VALUE "InternalName", "PokéTrail\0"
    VALUE "OriginalFilename", "PokeTrail.exe\0"
    VALUE "ProductName", "PokéTrail\0"
 #ifdef TRAIL_LOCAL
-   VALUE "ProductVersion", "2.3.7-local\0"
+   VALUE "ProductVersion", "3.0.0-local\0"
 #else
-   VALUE "ProductVersion", "2.3.7\0"
+   VALUE "ProductVersion", "3.0.0\0"
 #endif
   END
  END
@@ -35,3 +35,11 @@ END
 204 RCDATA "..\\assets\\004.pet"
 205 RCDATA "..\\assets\\151.pet"
 206 RCDATA "..\\assets\\129.pet"
+
+// Optional list portraits. No extra meshes or animations are linked.
+301 RCDATA "..\\assets\\catalog\\393.png"
+302 RCDATA "..\\assets\\catalog\\133.png"
+303 RCDATA "..\\assets\\catalog\\385.png"
+304 RCDATA "..\\assets\\catalog\\587.png"
+305 RCDATA "..\\assets\\catalog\\495.png"
+306 RCDATA "..\\assets\\catalog\\722.png"

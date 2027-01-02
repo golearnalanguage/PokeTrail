@@ -232,6 +232,7 @@ inline BOOL system(UINT action,UINT value,void* data,UINT flags){
 }
 inline POINT (*syntheticMouse)()=nullptr;
 inline void (*overlayFrame)(POINT,HDC,int,int)=nullptr;
+inline std::atomic<HWND> lastSurface{nullptr};
 inline std::atomic<int> positionMiss{0};
 inline BOOL location(POINT* p){
  if(denyPosition){SetLastError(ERROR_ACCESS_DENIED);return FALSE;}
@@ -289,6 +290,7 @@ inline BOOL present(HWND h,HDC,POINT* where,SIZE* s,HDC source,POINT*,COLORREF,B
    if(markExtent.exchange(extent)!=extent)inkChanges++;
   }
  }
+ lastSurface=h;
  if(overlayFrame)overlayFrame(*where,source,s->cx,s->cy);
  frame++;return TRUE;
 }

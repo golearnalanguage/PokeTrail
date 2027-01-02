@@ -8,6 +8,22 @@ struct WheelMotion {
  enum class State { Rest, Pull, Coast, Open };
  State state=State::Rest;
  Damped rate,tuck,pressure,opening;
+ // A separate light envelope survives a re-engaged scroll, even if
+ // the body has unfolded or the motor is turning the other way.
+ Damped radiance;
+ float glowTime=0;
+ float crown()const{
+  float breath=sin(pi*max(0.f,glowTime-.42f)/1.64f);
+  return smooth(.044f,.974f,radiance.x)*(1-.113f*sq(breath));
+ }
+ void illuminate(float dt){
+  bool lit=state==State::Pull||(state==State::Coast&&interval-elapsed>.209f);
+  radiance.to(lit?1.f:0.f,lit?10.95f:10.4f,.999f,dt);
+  // A slow pulse independent of the angle, the wheel and the frame rate.
+  glowTime+=dt;
+  if(glowTime>2.06f)glowTime-=1.64f;
+  if(!lit&&radiance.x<.001f&&abs(radiance.v)<.011f){radiance={};glowTime=0;}
+ }
  float unfurl=0;
  float age=0,quiet=10,elapsed=0,interval=1,drive=1,impulse=0;
  float start=0,travel=0,entry=0,accel=0,turns=0;
@@ -15,11 +31,12 @@ struct WheelMotion {
  bool active()const{return state!=State::Rest;}
  float fold()const{return sat(tuck.x);}
  float angle()const{return tau*turns;}
+ bool turning()const{return active()&&(state!=State::Open||fold()>.81f);}
  void add(float delta,float yaw){
   if(!active()||(state==State::Open&&fold()<.40f)){
    age=turns=0;rate={};pressure={};
-   // Pick the most readable side only once, even if the pointer
-   // reverses halfway through the somersault.
+   // Keep the sign of the spin continuous across changes in heading.
+   // This sets the motor polarity, independently of the animal's yaw.
    bearing=signf(sin(yaw)-.001f);
    patience=.205f;
   }
@@ -50,14 +67,17 @@ struct WheelMotion {
   if(u>=1){turns=round(start+travel);rate={};state=State::Open;}
  }
  void advance(float dt,int id){
-  if(!active())return;
+  if(!active()){
+   if(id==Jirachi&&radiance.x>0)illuminate(dt);
+   return;
+  }
   int n=max(1,int(ceil(dt*300.f)));
   float h=dt/n;
   for(int i=0;i<n;i++){
    age+=h;quiet+=h;
    impulse*=exp(-h*8.f);pressure.to(sat(impulse),31,.99f,h);
    if(state==State::Pull){
-    constexpr float velocity[]={2.83f,3.21f,2.70f,2.71f,2.68f,2.21f};
+    constexpr float velocity[]={2.83f,3.21f,2.70f,2.71f,2.68f,2.21f,2.34f,2.39f,2.27f,2.69f,2.51f,2.61f};
     float startTime=id==Turtle?0.f:id==Karp?.010f:id==Mew?.092f:.073f;
     // The turtle draws its limbs inward while already twisting.
     float ratio=smooth(startTime,startTime+(id==Turtle?.025f:.075f),age);
@@ -70,14 +90,15 @@ struct WheelMotion {
     if(abs(turns)>4)turns-=round(turns);
     if(quiet>patience)release(rate.v,target);
    }else if(state==State::Coast)coast(h);
+   if(id==Jirachi)illuminate(h);
    bool open=state==State::Open||
              (state==State::Coast&&elapsed>interval-min(.051f,.204f*interval));
-   if(!open)tuck.to(1.f,id==Mew?23.6f:35.f,.99f,h);
+   if(!open)tuck.to(1.f,id==Mew?23.6f:(id==Eevee||id==Piplup)?28.f:35.f,.99f,h);
    else{
     // Ease back out along a finite path. The tail has longer to travel.
     // Carry both position and velocity into any renewed scroll input.
     if(unfurl==0)opening=tuck;
-    float duration=id==Mew?.264f:id==Turtle?.218f:.209f;
+    float duration=id==Mew?.264f:id==Turtle?.218f:(id==Eevee||id==Piplup)?.242f:.209f;
     unfurl+=h;
     float u=sat(unfurl/duration),b=1-u;
     float pos=b*b*b*(1+3*u+6*u*u),dpos=-30*sq(u*b);

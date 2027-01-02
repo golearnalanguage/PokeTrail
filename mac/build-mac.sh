@@ -3,12 +3,14 @@
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p bin release
+local_flag=
+if [ "${TRAIL_LOCAL:-0}" = 1 ]; then local_flag=-DTRAIL_LOCAL; fi
 for cpu in x86_64 arm64
 do
   name="$cpu"
   if [ "$cpu" = arm64 ]; then name=aarch64; fi
   xcrun --sdk macosx clang++ -arch "$cpu" -mmacosx-version-min=13.0 \
-    -std=c++17 -fobjc-arc -fblocks -fno-exceptions -fno-rtti -O3 -ffast-math -DNDEBUG \
+    -std=c++17 -fobjc-arc -fblocks -fno-exceptions -fno-rtti -O3 -ffast-math -DNDEBUG $local_flag \
     -Wno-unqualified-std-cast-call -Wno-c++11-narrowing -Wno-deprecated-declarations \
     mac/main.mm -framework AppKit -framework Foundation -framework CoreFoundation \
     -framework CoreGraphics -framework ServiceManagement -framework Security -lz -Wl,-headerpad,0x4000 \

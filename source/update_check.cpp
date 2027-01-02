@@ -32,7 +32,7 @@ int host(int mode){
   if(WaitForSingleObject(tx.child,10000)!=WAIT_OBJECT_0)return 34;
   DeleteFileW(tx.worker.c_str());return 0;
  }
- if(!tx.accept(mode==4||mode==5,mode==0||mode==4))return 35;
+ if(!tx.accept(mode==4||mode==5||mode==6,mode==0||mode==4||mode==6||mode==7,mode==6||mode==7))return 35;
  return 0;
 }
 int resumed(DWORD pid,const wstring& token,bool restored){
@@ -42,7 +42,7 @@ int resumed(DWORD pid,const wstring& token,bool restored){
  if(self.empty())return 51;
  if(!restored&&self.back()==1)return 52; // simulate a candidate which cannot initialize
  int flags=int(WaitForSingleObject(tx.active,0)==WAIT_OBJECT_0)+
-           2*int(WaitForSingleObject(tx.visible,0)==WAIT_OBJECT_0);
+           2*int(WaitForSingleObject(tx.visible,0)==WAIT_OBJECT_0)+4*int(tx.wasMinimized());
  if(!SetEvent(tx.started))return 53;
  for(int i=0;i<400&&regular(tx.worker);i++)Sleep(20);
  if(regular(tx.worker))return 54;
@@ -61,7 +61,7 @@ int test(int mode,const Bytes& self){
  bool cancelled=mode==2||mode==3;
  if(!cancelled){
   for(int i=0;i<750&&read(report).size()!=2;i++)Sleep(20);
-  int flags=mode==0?2:mode==4?3:mode==5?1:0;
+  int flags=mode==0?2:mode==4?3:mode==5?1:mode==6?7:mode==7?6:0;
   if(read(report)!=Bytes{uint8_t(mode==1),uint8_t(flags)})return 64;
   DeleteFileW(report.c_str());
  }
@@ -82,12 +82,22 @@ int wmain(int argc,wchar_t** argv){
  }
  auto bytes=read(module());
  if(bytes.empty()||tokenOK(L"..\\bad")||tokenOK(L"0000"))return 70;
- for(int mode=0;mode<=5;mode++){
+ {
+  Handoff previous,candidate;
+  wchar_t token[33];swprintf_s(token,L"%032lx",GetCurrentProcessId());
+  if(!previous.init(token,true))return 76;
+  // A pre-3.0 updater holds the original events, without .minimized.
+  previous.minimized.reset();
+  if(!SetEvent(previous.visible)||!candidate.init(token,false)||candidate.wasMinimized()||
+     WaitForSingleObject(candidate.visible,0)!=WAIT_OBJECT_0)return 77;
+  printf("PASS legacy upgrade without a taskbar-state event\n");
+ }
+ for(int mode=0;mode<=7;mode++){
   int error=test(mode,bytes);
   printf("case %d: %d\n",mode,error);
   if(error)return error;
  }
- printf("PASS replace, rollback, cancel, reject modified file, active/paused and hidden/visible flags\n");
+ printf("PASS replace, rollback, cancel, reject modified file, active/paused and hidden/visible/minimized flags\n");
  if(argc==2){
   auto data=read(argv[1]);Release r;
   if(!readFeed(data.data(),data.size(),r,authentic)||r.version!=current)return 71;

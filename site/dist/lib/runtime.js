@@ -14,7 +14,8 @@
    return response.arrayBuffer();
  }
  function model(i) {
-   if(!cache.has(i))cache.set(i,(async()=>{
+   if(cache.has(i))return cache.get(i);
+   const job=(async()=>{
      const buffer=await raw('models/'+i+'.ptm');
      const size=new DataView(buffer).getUint32(0,true);
      if(!size||size>6500000)throw Error('Invalid model header');
@@ -22,20 +23,23 @@
      const bytes=new Uint8Array(await new Response(stream).arrayBuffer());
      if(bytes.length!==size)throw Error('Incomplete model');
      return bytes;
-   })().catch(e=>{cache.delete(i);throw e}));
-   return cache.get(i);
+   })().catch(e=>{if(cache.get(i)===job)cache.delete(i);throw e});
+   cache.set(i,job);return job;
  }
  async function engine(bytes){
    const wasm=await WebAssembly.instantiate(bytes||await raw('lib/trail.wasm'),{wasi_snapshot_preview1:errors});
    const api=wasm.instance.exports;api._initialize();api.seed?.(Math.floor(Math.random()*4294967296));
    const ready=new Set();
    const install=(i,b)=>{
-     if(ready.has(i))return;
+     if(i<6){
+       api.releaseExtra();
+       if(ready.has(i))return;
+     }else if(api.residentExtra()===i)return;
      const ptr=api.reserve(i,b.length);
      if(!ptr) throw Error('Wrong model size');
      new Uint8Array(api.memory.buffer,ptr,b.length).set(b);
      if(!api.install(i))throw Error('Stale or invalid model');
-     ready.add(i);
+     if(i<6)ready.add(i);
    };
    return {api,install};
  }
@@ -79,12 +83,15 @@
  }
  function preview(canvas,api){
    const draw=render(canvas,api);
-   const alignment=[[.15,-.017,.638],[-.109,.03,.667],[-.009,.003,.688],[-.006,.025,.679],[.024,.023,.701],[.1,-.034,.756]];
+   const alignment=[[.15,-.017,.638],[-.109,.03,.667],[-.009,.003,.688],[-.006,.025,.679],[.024,.023,.701],[.1,-.034,.756],[.003,-.014,.675],[-.057,-.014,.721],[.009,.043,.578],[.156,-.017,.69],[.064,-.017,.717],[.003,.009,.745]];
    return ({i,x,y,dt,flags})=>{
      const [left,top,k]=alignment[i],size=canvas.height*k;
      api.showcase(i,size,dt,x,y,flags);
      draw(canvas.width*.5-left*size,canvas.height*.459-top*size);
    }
  }
- root.TrailKit={raw,model,engine,render,preview};
+ function keep(i){
+   for(const k of cache.keys())if(k!==i)cache.delete(k);
+ }
+ root.TrailKit={raw,model,engine,render,preview,keep};
 })(globalThis);

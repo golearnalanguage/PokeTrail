@@ -232,7 +232,7 @@ inline void movingGripQA(){
  printf("moving grip %d transfers, peak jerk %.3f, support drift %.3f\n",n,jerk,contact/max(1.f,distance));
  require(jerk<2.15f&&distance>1000&&contact/distance<.39f,"grip, leg or camera discontinuity");
 }
-// At +35 the space needed above the pointer grows as the grip opens.
+// At maximum spacing the space needed above the pointer grows as the grip opens.
 // When it no longer fits, walk to the lower side without a second slide.
 inline void edgeReleaseQA(){
  int n=0;float drift=0,rate=0;

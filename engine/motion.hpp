@@ -6,6 +6,8 @@
 #include "breath.hpp"
 #include "dizzy.hpp"
 #include "wait.hpp"
+#include "vine_attack.hpp"
+#include "idle.hpp"
 namespace trail {
 enum class Event{ Down,Up,Right,RightUp,Middle,MiddleUp,Wheel };
 enum class Act{ None,Press,Happy,Look,Dizzy,Drop,Jump,Glance,Wake };
@@ -44,13 +46,35 @@ struct Animation{
   }
  }
 };
+// Rowlet's walk and flight clips do not put the centre of its round
+// body at the same height. Track the centre in the posed mesh, not
+// the tip of the beak or the extremum of a flapping wing.
+struct RowletContact{
+ float entry=0,lift=.314f,flight=0;
+ Damped vertical;
+ static float torso(const Mat* skin,const Projection& camera,const View& view){
+  return camera.apply(skin[4].point({0,.162f,0}),view).y/themes[Rowlet].unit;
+ }
+ void begin(const Pose& pose,const View& view,const Pursuit& path,V anchor,V marker,float size,float run){
+  Mat skin[maxBones];
+  model(Rowlet).skin(pose,skin,view.headYaw,view.tailYaw,view.tailLift,view.detail);
+  entry=anchor.y+size*torso(skin,Projection(view,Rowlet),view);
+  // One height for the entire stroke. Turning through the front,
+  // reversing or slowing down must not select a new altitude.
+  float moving=path.focus*smooth(.23f,1.05f,abs(path.moveVelocity.x)/size);
+  lift=mix(.314f,clamp((marker.y-entry)/size,.231f,.423f),moving);
+  vertical={smooth(.10f,1.25f,abs(path.moveVelocity.y)/size)};
+  flight=run;
+ }
+};
 struct Pet{
+ RowletContact owl;
  Settings cfg;R screen=rect(-1e5f,-1e5f,2e5f,2e5f);
  V tip,velocity,trail,previousDown,pressedAt,anchor,placed,aim{1,-1};
  Pursuit path;Damped side{1},turn{-1},bank;
  static constexpr float bulbFollow=128.f;
  Damped holdLagX,holdLagY,gripWeight,grabX,grabY,paceBlend,runBlend,beat,extension,gazePitch,sideCarry,tipCarry;
- // Six rigs, one simulation clock. Distal joints inherit a delayed
+ // One simulation clock. Distal joints inherit a delayed
  // copy of their parent's motion so they can finish after the torso.
  WheelMotion wheel;Letter letter;Footwork feet;Approach approach;CarrySteps carrying;Mannerisms life;FireBreath breath;Dizzy dizzy;Waiting waiting;
  Damped recoil,freeBlend{1},sprint,tap,hoverLift,busyBlend,actionHeight,actionRoll,actionStretch,actionNear,flop;
@@ -58,12 +82,15 @@ struct Pet{
  Damped flex[7],pitchWave[7],earBase,earTip,earRoll,earTipRoll;
  bool gripping=false;
  float kickTime=4,secondKick=4;
+ VineAttack attack;
+ IdleGestures gestures;EmolgaFlight glide;SeatedStart riseStep;
+ FollowThrough response;
  float held=0,rightAge=0,midAge=0,previousAge=10,dblTime=.42f;
  bool down=false,rightDown=false,middleDown=false,dragging=false,previousLink=false,isBusy=false;
  float time=0,idle=0,sinceGlance=6,linkAmount=0,opacity=1,speed=0,pace=0,fast=0;
  Reading reading;
  float linkAge=0;
- Damped whip,brace,corner,edgeTilt,shoulderView;
+ Damped whip,brace,corner,edgeTilt,edgeBank,shoulderView;
  float gait=0,fly=.32f,press=0,haul=0,hang=0,nap=0;
  float fishFloor=0;
  float bounceAge=5,lastReverse=5,travel=0,reversed=0,stopTime=1;
@@ -77,12 +104,14 @@ struct Pet{
  void rebase(V p,bool button=false){
   auto rect=screen;auto settings=cfg;float dbl=dblTime;
   uint32_t dice=dizzy.turns.dice;
+  auto rotation=gestures.classicNext;
   Body memory=move(body);*this=Pet{};body=move(memory);
+  gestures.classicNext=rotation;
   dizzy.turns.dice=dice;
   screen=rect;cfg=settings;dblTime=dbl;
   id=cfg.theme;currentSize=float(cfg.size);
   initial=true;tip=previousDown=pressedAt=p;down=button;
-  constexpr float stepOff[]={.235f,.805f,.88f,.813f,.18f,.07f};
+  constexpr float stepOff[]={.235f,.805f,.88f,.813f,.18f,.07f,.12f,.68f,.221f,.712f,.761f,.28f};
   gait=stepOff[id];beat.x=id==Mew?.6f:.36f;
   spacing.x=float(clamp(cfg.distance,0,MaxDistance));
   V reach=Pursuit::restingRay(id,{1,-1})*spacing.x;
@@ -92,9 +121,9 @@ struct Pet{
  }
  void reset(V p){rebase(p);}
  void wake(){
-  if(nap>.12f){
+  if(nap>.12f&&!gestures.perched()){
    rig.cut(.105f);
-   if(nap>.96f)begin(Act::Wake,.5f,1,.058f);
+   if(nap>.96f)begin(Act::Wake,optional(id)?.72f:.5f,1,optional(id)?.094f:.058f);
   }
   nap=0;
   if(anim.type==Act::Glance){rig.cut(.118f);anim={};}
@@ -112,14 +141,18 @@ struct Pet{
  float dropPower=1;
  V priorAnchor{},anchorSpeed{},anchorAccel{},releaseAt{},releaseSpeed{},releaseAccel{};
  float sampleTime=0;
- float releaseTime=1,brakeTime=.055f,latchAge=0;
+ float releaseTime=1,brakeTime=.055f,latchAge=0,edgeOpening=0;
+ V visibleCorrection;
  bool hasSpeed=false;
  void tapAtRelease(){
   bool dbl=previousAge-held<dblTime&&(pressedAt-previousDown).len2()<sq(13.f);
   clickAge=0;previousAge=dbl?10.f:held;previousDown=pressedAt;
   // A double click appends one kick. The stroke already in flight never
   // rewinds, and a single click never waits for a double-click timer.
-  if(id==Mew){
+  if(id==Snivy){
+   float duration=attack.trigger(dbl,false,pressedAt);
+   anim={dbl?Act::Happy:Act::Press,0,duration,1};
+  }else if(id==Mew){
    if(dbl){
     secondKick=max(.263f,kickTime+.006f);
     anim={Act::Happy,0,secondKick-kickTime+.296f,1};
@@ -129,6 +162,7 @@ struct Pet{
    }
   }else if(dbl)begin(Act::Happy,.625f,1,.068f);
   else begin(Act::Press,id==Karp?.45f:.37f,1,.047f);
+  if(id!=Snivy)response.impulse(dbl?1.08f:.81f,dbl?-1.f:1.f);
   dotEffect(dbl?1:0,dbl?1.15f:1.f,pressedAt);
  }
  void event(Event e,float amount=0){eventAt(e,amount,tip);}
@@ -154,23 +188,40 @@ struct Pet{
        // Once let go, the departing hand has its own velocity. Continuing
        // to read the live hotspot here yanks it on the next mouse turn.
        releaseAt=anchor;releaseTime=0;
+       if(optional(id)){
+        float distance=min(min(tip.x-screen.left,screen.right-tip.x),min(tip.y-screen.top,screen.bottom-tip.y));
+        edgeOpening=(1-smooth(.02f,1.04f,distance/currentSize))*smooth(.20f,.9f,hang);
+       }
        releaseAccel=anchorAccel;
        releaseSpeed=anchorSpeed+releaseAccel*(.5f*min(.017f,sampleTime));
        // Brake to a single new footprint. A fast drag must not
        // send the pet coasting past the target by a whole body length.
        brakeTime=dizzy.separated?.055f:clamp(.165f*currentSize/max(1.f,releaseSpeed.len()),.012f,.024f);
        if(!dizzy.separated&&!wheel.active()){
-        V plant=anchor+releaseSpeed*brakeTime;
+        V plant=releaseAt+releaseSpeed*brakeTime;
+        if(edgeOpening>0)plant+=visibleCorrection*edgeOpening;
+        if(id==Eevee||id==Rowlet||id==Snivy){
+         // Reserve the footprint of the opening pose before the first
+         // step. An ear, leaf or wing briefly unfolding must not push the
+         // body off the boundary and then drag it back toward the corner.
+         float margin=currentSize*(id==Rowlet?.584f:id==Eevee?.515f:.462f)+2.f;
+         if(width(screen)>2*margin)plant.x=clamp(plant.x,screen.left+margin,screen.right-margin);
+         if(height(screen)>2*margin)plant.y=clamp(plant.y,screen.top+margin,screen.bottom-margin);
+        }
         path.release(id,plant,tip,currentSize,aim);
        }
       }
+      response.impulse(-.67f*dropPower,signf(turn.x));
       begin(Act::Drop,.315f,1,.075f);
       if(dropPower>.5f)dotEffect(0,.75f*dropPower,point);
      }
     }
     down=holding=dragging=false;break;
    case Event::Right:
-    rightDown=true;rightAge=0;begin(Act::Look,.54f);
+    rightDown=true;rightAge=0;
+    if(id==Snivy){
+     previousAge=10;anim={Act::Look,0,attack.trigger(false,true,point),1};
+    }else {begin(Act::Look,.54f);response.impulse(.939f,-1.f);}
     dotEffect(2,.85f,point);break;
    case Event::RightUp:rightDown=false;break;
    case Event::Middle:
@@ -178,6 +229,7 @@ struct Pet{
     dotEffect(1,1.f,point);break;
    case Event::MiddleUp:middleDown=false;break;
    case Event::Wheel:
+    if(id==Snivy)attack.cancel();
     wheel.add(amount,path.yaw.a+rollFacing.a);break;
   }
   compose(0);
@@ -228,10 +280,20 @@ struct Pet{
   if(dizzy.active()&&anim.type==Act::Dizzy){rig.cut(.08f);anim={};}
   engaged=engaged||dizzy.separated;
   if(engaged&&!path.movingHome)path.stillAge=min(path.stillAge,.274f);
-  path.update(id,aim,goal,delta,size,dt,cfg.strength(),holding,dizzy.lock,dizzy.heading,
+  V drive=goal,strideDelta=delta;
+  if(id==Eevee){
+   float seat=gestures.perched()&&!gestures.cancelling?gestures.seated():0;
+   bool starting=!riseStep.active()&&seat>.5f;
+   drive=riseStep.guide(goal,strideDelta,size,dt,seat,path.yaw.a,path.feet,engaged);
+   // The stride clock was running invisibly while seated. Set the
+   // supporting pair before it becomes visible, never during a stride.
+   if(starting&&riseStep.active()&&pace<.01f)gait=riseStep.fore==2?.979f:.479f;
+  }
+  path.update(id,aim,drive,strideDelta,size,dt,cfg.strength(),holding,dizzy.lock,dizzy.heading,
               dizzy.center,dizzy.support,dizzy.carry,spacing.x);
+  path.shift+=(drive-goal)/size; // keep the projection relative to the live hotspot
   dizzy.coastHeading(path.yaw);
-  float gripFrequency=id==Bulb?bulbFollow:148.f;
+  float gripFrequency=id==Bulb||id==Snivy?bulbFollow:148.f;
   holdLagX.track(delta.x,dt,gripFrequency,.94f);
   holdLagY.track(delta.y,dt,gripFrequency,.94f);
   feet.track(path,id,size,gait,dt,engaged,cfg.strength());
@@ -246,27 +308,35 @@ struct Pet{
   if(dragging)groundSpeed=mix(groundSpeed,min(1850.f,anchorSpeed.len()),.73f*smooth(0,.065f,latchAge));
   speed=follow(speed,groundSpeed,28.f,dt);
   float v=speed/size;
-  bool cat=id==Mew,fish=id==Karp;
+  bool cat=hovering(id),fish=id==Karp;
   float walk=smooth(.16f,1.34f,v);
   walk+=.45f*pivot*(1-walk);
   if(cat)walk=smooth(.24f,2.91f-.63f*path.plant,v)+.075f*pivot;
   if(fish)walk=smooth(.22f,2.34f,v)+.045f*pivot;
   float run=smooth(cat?2.5f:1.65f,cat?7.1f:4.48f,v)*(1-path.plant);
   sprint.to(smooth(4.3f,21.f,v)*(1-path.plant),29.f,.95f,dt);
-  paceBlend.to(sat(walk),cat?18.7f:24.7f,.96f,dt);
-  runBlend.to(run,cat?14.f:19.5f,.93f,dt);
+  float launch=riseStep.step;
+  if(riseStep.active())walk=max(walk,.421f*launch+.51f*riseStep.followStep()*(1-launch));
+  paceBlend.to(sat(walk),cat?18.7f:24.7f+21.f*launch,.96f,dt);
+  runBlend.to(run,cat?14.f:19.5f+12.f*launch,.93f,dt);
   pace=sat(paceBlend.x);fast=sat(runBlend.x);
   // At walking speeds pace matches the authored contact distance. After
   // taking off, cadence continues to rise instead of stretching the stride
   // across the screen. Keep the phase running through every crossover.
-  constexpr float stride[]={.60f,.40f,.50f,.60f,2.1f,1.333f};
-  constexpr float top[]={5.96f,5.36f,5.71f,5.44f,2.20f,2.11f};
-  constexpr float jog[]={2.24f,2.16f,2.34f,2.06f,1.f,1.f};
+  constexpr float stride[]={.60f,.40f,.50f,.60f,2.1f,1.333f,.297f,.50f,2.0f,.329f,.359f,.367f};
+  constexpr float top[]={5.96f,5.36f,5.71f,5.44f,2.20f,2.11f,5.42f,5.91f,2.09f,5.08f,5.67f,5.27f};
+  constexpr float jog[]={2.24f,2.16f,2.34f,2.06f,1.f,1.f,2.43f,2.57f,.984f,.765f,2.29f,2.49f};
   float cap=top[id],step=max(1.54f*pivot,v*species.unit/stride[id]);
-  step/=sqrt(1+sq(step/2.67f));
+  // The glider uses a separate airborne clock. Its walk must still
+  // accelerate right through the last footfall and into the landing.
+  step/=sqrt(1+sq(step/(id==Emolga?5.08f:2.67f)));
   float running=jog[id]+(top[id]-jog[id])*(1-exp(-.093f*max(0.f,v-4.0f)));
   float hz=max(.34f+pace*.55f,mix(step,running,fast));
-  if(cat)hz=.53f+.29f*pace+.29f*fast+.65f*sprint.x;
+  // Mew's very long tail travels a full arc per beat. The flight
+  // can accelerate without whipping the tip through the body.
+  if(id==Mew)hz=.52f+.175f*pace+.203f*fast+.226f*sprint.x;
+  if(id==Jirachi)hz=.48f+.19f*pace+.16f*fast+.247f*sprint.x;
+  if(id==Emolga)hz=max(.68f,step);
   if(fish)hz=(.71f+.31f*pace+.34f*fast+.50f*sprint.x)*(1-.65f*smooth(0,1.16f,nap));
   beat.to(hz,29.f,.97f,dt);
   gait=cycle(gait+dt*clamp(beat.x,.1f,cap));
@@ -283,7 +353,7 @@ struct Pet{
   float angle=clamp(-.67f*bank.x*turn.x-.64f*extension.x,-1.f,1.f);
   int steps=max(1,int(ceil(dt*180.f)));
   float h=dt/steps;
-  int links=cat?7:(id==Ember?6:(id==Bulb?0:3));
+  int links=cat?7:id==Ember?6:id==Bulb?0:(id==Emolga||id==Snivy?4:3);
   for(int k=0;k<steps;k++){
    float bend=yawVelocity,lift=angle;
    for(int i=0;i<links;i++){
@@ -292,7 +362,7 @@ struct Pet{
     pitchWave[i].to(lift,w-3.f,.81f,h);
     bend=flex[i].x;lift=pitchWave[i].x;
    }
-   if(id==Pika||cat||id==Bulb){
+   if(id==Pika||cat||id==Bulb||id==Eevee||id==Emolga){
     float stepPulse=.21f*pace*sin(tau*gait*2.f);
     earBase.to(-extension.x-.40f*fast+stepPulse,34.f,.64f,h);
     earTip.to(earBase.x,29.f,.64f,h);
@@ -322,6 +392,7 @@ struct Pet{
      // Enter from the displayed pose. A second grab must not also
      // interpolate through the previous release's trajectory.
      releaseTime=1;
+     if(id==Rowlet)owl.begin(rig.pose,view,path,anchor,tip-diff,currentSize,fast);
      approach.startAt(id,anchor,tip,anchorSpeed,currentSize,spacing.x,dragging);
     }
     if(anim.type==Act::Press||anim.type==Act::Happy||anim.type==Act::Drop){
@@ -351,18 +422,24 @@ struct Pet{
    previousLink=link;linkAge=0;
   }
   linkAmount=follow(linkAmount,previousLink?1.f:0.f,24,dt);
-  anim.age+=dt;if(anim.age>=anim.duration)anim.type=Act::None;
+  if(!(vineAction()&&attack.active()&&wheel.turning()))anim.age+=dt;
+  if(anim.age>=anim.duration)anim.type=Act::None;
   steer(diff,dt);
   // A long coast can outlast the idle timer. Leave the recovery clear
   // of an unrelated look-around clip while the pet gets back on its feet.
   if(dizzy.separated)sinceGlance=min(sinceGlance,2.5f);
   life.tick(id,idle,dt,path.coast);
+  response.advance(dt);
   float wave=smooth(0,.030f,clickAge)*(1-smooth(.103f,.25f,clickAge));
   tap.to(wave,85.f,.83f,dt);
   recoil.to(.177f*at(clickAge,.240f,.056f),57.f,.99f,dt);
   float pop=hoverAge<.30f?sq(sin(hoverAge/.30f*pi)):0.f;
   hoverLift.to(pop*(down?0:smooth(.14f,.31f,clickAge)),41.f,.95f,dt);
-  if(idle>10.5f)nap=min(6.f,nap+dt);else if(nap>0)wake();
+  if(idle>10.5f){
+   // Keep a bounded clock without stopping halfway through a breath.
+   if(id==Jirachi){nap+=dt;if(nap>=8.58f)nap-=3.6f;}
+   else nap=min(6.f,nap+dt);
+  }else if(nap>0)wake();
   bool breathing=false;
   if(id==Ember){
    bool ready=cfg.effects&&still&&!text&&!precision&&!busy&&!waiting.visible()&&!wheel.active()
@@ -372,12 +449,19 @@ struct Pet{
    breathing=breath.active()||(ready&&!breath.offered&&idle<=6.4f&&breath.cooldown<=0);
    if(breath.active())sinceGlance=0;
   }
-  if(!breathing&&idle>3.7f&&sinceGlance>5.7f&&anim.type==Act::None&&nap<=0&&idle<6.9f){
+  // A change between text, resize and arrow is not a physical input.
+  // It may fade the ornament below, never interrupt a floating pose.
+  bool quiet=still&&!wheel.active()&&!dizzy.separated&&!waiting.visible()&&!isBusy&&
+    anim.type==Act::None&&
+    (nap<=0||gestures.perched())&&hang<.01f&&!path.movingHome&&pace<.10f&&!breath.active();
+  gestures.tick(id,idle,dt,quiet,false,path.movingHome,nap);
+  if(!breathing&&gestures.allowGlance(id)&&idle>3.7f&&sinceGlance>5.7f&&anim.type==Act::None&&nap<=0&&idle<6.9f){
    begin(Act::Glance,id==Karp?1.44f:2.1f);sinceGlance=0;
   }
   float hold=holding?(approach.active?approach.close():1.f):0.f;
   press=follow(press,hold,24,dt);haul=follow(haul,dragging?1.f:0.f,dragging?14.f:16.f,dt);
   wheel.advance(dt,id);
+  if(id==Snivy)attack.tick(dt,holding||dizzy.separated||anim.type==Act::Jump,wheel.turning());
   // Give the profile of the curled body its own angular inertia. The
   // underlying heading keeps tracking the pointer even while tucked.
   // Renewing a roll mid-recovery must not whip the camera back around.
@@ -395,19 +479,20 @@ struct Pet{
   }
   bool watching=waiting.busy&&!down&&!rightDown&&!middleDown&&anim.type==Act::None&&!dizzy.active()&&!wheel.active();
   busyBlend.to(watching?1.f:0.f,watching?16.f:24.f,.98f,dt);
-  hang=follow(hang,hold,holding?30.f:18.f,dt);
-  if(id==Bulb)whip.to(hold,down?34.f:27.f,.982f,dt);
+  float uncurl=1-.38f*edgeOpening*(1-smooth(.14f,.29f,releaseTime));
+  hang=follow(hang,hold,holding?30.f:18.f*uncurl,dt);
+  if(id==Bulb||id==Snivy)whip.to(hold,down?34.f:27.f*uncurl,.982f,dt);
   // The stationary turtle braces behind the dot. Only a drag closes
   // the distance to its outstretched arms, as in the original push.
   if(id==Turtle)gripWeight.to(dragging?1.f:0.f,27.f,.96f,dt);
-  else gripWeight.to(hold,holding?43.f:(id==Bulb?22.f:27.f),.96f,dt);
-  if(id<=Ember)carrying.tick(anchorSpeed,currentSize,dt,dragging&&!dizzy.separated&&(id!=Pika||approach.active));
+  else gripWeight.to(hold,holding?43.f:(id==Bulb||id==Snivy?22.f:27.f)*uncurl,.96f,dt);
+  if(stepsOnGround(id))carrying.tick(anchorSpeed,currentSize,dt,dragging&&!dizzy.separated&&(id!=Pika||approach.active));
   for(auto& spark:sparks)spark.age+=dt;
   while(!sparks.empty()&&(sparks.front().age>.38f||(sparks.front().p-tip).len2()>sq(245)))sparks.pop_front();
   compose(dt);
  }
  bool activeDetail()const{
-  return breath.needsFullRate()||reading.changing()||linkAge>0||dizzy.separated||isBusy||waiting.visible()||busyBlend.x>.005f||(nap<.2f&&life.active());
+  return gestures.needsFullRate()||(id==Snivy&&attack.active())||breath.needsFullRate()||reading.changing()||linkAge>0||dizzy.separated||isBusy||waiting.visible()||busyBlend.x>.005f||(nap<.2f&&life.active());
  }
  float drawSize()const{return currentSize;}
  float reach()const{return tap.x+.055f*press;}
@@ -424,11 +509,11 @@ struct Pet{
   Projection projection(view,id);
   V axis{sin(view.yaw),cos(view.yaw)};
   float unit=themes[id].unit,size=drawSize();
-  if(id==Bulb){
+  if(id==Bulb||id==Snivy){
    // Move the whole pet by the projected centre of its two closed tips.
    // Heading, pitch and gripWeight have their own springs. Filtering
    // the projected point again makes the grip slide during fast turns.
-   Vec hand=bones[Vine::bulb].point(Vine::palm());
+   Vec hand=id==Bulb?bones[Vine::bulb].point(Vine::palm()):bones[Vine::collar].point(Vine::clasp());
    V delta=projection.apply(hand,view)*(size/unit);
    // Predict only the whole body's short-lived translation. Adding
    // velocity cancels the spring's steady-state error on a straight
@@ -453,6 +538,107 @@ struct Pet{
    anchor=approach.stepTo(anchor,dizzy.target-contact+lag*.53f,contactWeight);
    return;
   }
+  if(optional(id)){
+   // These contact points are on the skinned beak / nose or halfway
+   // between the palms. Project once after the final head turn; a
+   // second spring on this point would lag behind a changing heading.
+   Vec contact;
+   switch(id){
+    case Piplup:contact=bones[13].point({0,.2188f,.147f});break;
+    case Eevee:contact=bones[16].point({0,.191f,.171f});break;
+    case Rowlet:contact=bones[18].point({0,.198f,.132f});break;
+    case Jirachi:contact=(bones[41].point({.101f,.099f,-.002f})+
+                          bones[47].point({-.101f,.099f,-.002f}))*.5f;break;
+    case Emolga:contact=(bones[14].point({14.348f,11.935f,.867f})+
+                         bones[23].point({-14.348f,11.935f,.867f}))*.5f;break;
+   }
+   V projected=projection.apply(contact,view)/unit;
+   float away=smooth(-.18f,.98f,-axis.y);
+   float ahead=projected.dot(axis);
+   // Look at the crown as well as the eyes. In a rear three-quarter
+   // view the projected mouth can be several pixels inside the head.
+   // Keep the marker just at the silhouette along its own contact ray.
+   float outline=-1.f;
+   float behind=smooth(-.12f,.40f,-axis.y);
+   // Judge the width of the muzzle on the original mesh. Magnifying
+   // Eevee must not sharpen the transition from cheek to ear.
+   float contour=id==Eevee?1.f/view.zoom:1.f;
+   if(behind>0)for(int index:m.crown){
+    const auto& v=m.vertices[index];Vec pos{};
+    for(int j=0;j<4&&v.w[j];++j)pos+=bones[v.bone[j]].point(v.pos)*v.w[j];
+    V q=projection.apply(pos,view)/unit;
+    float tangent=(q-projected).dot(axis.perp());
+    outline=max(outline,q.dot(axis)-sq(tangent)*(3.8f*contour));
+   }
+   if(id==Jirachi)outline=max(outline,.306f*sq(away));
+   float margin=mix(.046f*away,outline+view.rim/size,behind);
+   // A low front-on camera sees the beak first. Over the shoulder
+   // the same point can disappear behind a cheek. Project the actual
+   // skinned eyelids, and let a small, soft clearance take over only
+   // as their silhouette approaches the hotspot.
+   float clearance=-2.f;
+   for(auto& eye:m.lids)for(int index:eye){
+    const auto& v=m.vertices[index];Vec pos{};
+    for(int j=0;j<4&&v.w[j];++j)pos+=bones[v.bone[j]].point(v.pos)*v.w[j];
+    V eyePosition=projection.apply(pos,view)/unit;
+    float cross=(eyePosition-projected).dot(axis.perp());
+    float overlap=1-smooth(.10f,.265f,abs(cross)*contour);
+    clearance=max(clearance,eyePosition.dot(axis)-.35f*(1-overlap));
+   }
+   float buffer=clamp(4.8f/size,.048f,.112f);
+   float add=clearance+buffer-margin;
+   margin+=.5f*(add+sqrt(sq(add)+.00096f));
+   // Smooth only the extra clearance, never the pointer position.
+   // Passing an ear temporarily changes which vertex is outermost.
+   float correction=margin-ahead;
+   float support=.5f*(correction+sqrt(sq(correction)+.0028f));
+   if(!gripping){grabX={support};gripping=true;}
+   else grabX.to(support,id==Eevee?42.f:80.f,.976f,dt);
+   V latch=projected+axis*grabX.x;
+   V lag{holdLagX.x+holdLagX.v*.0127f,holdLagY.x+holdLagY.v*.0127f};
+   lag=lag/sqrt(1+lag.len2()/sq(size*.071f));
+   float flank=smooth(.54f,.977f,abs(axis.x));
+   float pad=cfg.keep?9.f:((id==Emolga||id==Jirachi)?1.4f:3.12f);
+   if(!cfg.keep)pad-=flank*(id==Jirachi?.22f:.76f+size*.011f);
+   V offset=latch*size+axis*pad;
+   float centre=0;
+   if(id==Piplup||id==Rowlet){
+    // A peck is a gesture. Let the bill lead horizontally, but keep
+    // the body on its footing as the neck bends and the wings bank.
+    float rear=sat(-axis.y);
+    float over;
+    if(id==Piplup){
+     // Round the bend on both sides of a profile view.
+     float d=axis.y+.058f;
+     float depth=.5f*(sqrt(sq(d)+sq(.275f))-d);
+     over=.418f-1.045f*depth;
+    }else{
+     centre=size*RowletContact::torso(bones,projection,view);
+     // A horizontal reversal passes through a front-facing pose.
+     // Only a depth change should make this arc climb or descend.
+     float vertical=smooth(.10f,1.25f,abs(path.moveVelocity.y)/size);
+     owl.vertical.to(max(vertical,smooth(.12f,.52f,rear)),30.f,.99f,dt);
+     float bend=sat(owl.vertical.x)*smooth(-.16f,1.38f,-axis.y);
+     over=mix(owl.lift+centre/size,-.44f,bend);
+    }
+    float restore=max(smooth(.33f,.98f,rear),sat(brace.x));
+    offset.y=mix(size*over,offset.y,restore);
+    // A higher bill reads as a reach when it still leads the step.
+    // Keep the original space around the eyes as we turn away.
+    float lean=smooth(.42f,.985f,abs(axis.x))*smooth(-.64f,.275f,axis.y);
+    float cover=id==Rowlet?.024f*size*smooth(.08f,.67f,rear):0.f;
+    offset.x-=axis.x*(lean*(id==Rowlet?2.15f+size*.176f:1.4f+size*.021f)-cover);
+   }
+   V goal=dizzy.target-offset+lag*.41f;
+   anchor=approach.stepTo(anchor,goal,contactWeight);
+   if(id==Rowlet&&approach.active){
+    // The wing stroke already moves the root inside the clip. A
+    // second vertical launch from that velocity sends the owl up
+    // again as it folds its wings. Land once along the footstep.
+    anchor.y=mix(owl.entry-centre,goal.y,approach.progress());
+   }
+   return;
+  }
   V average{};float total=0;
   for(int index:m.grips){
    const auto& vert=m.vertices[index];Vec v{};
@@ -471,7 +657,7 @@ struct Pet{
   float depth=grip.dot(axis);
   // With a lowered head the cheek projects farther than the paw.
   // Ease the contact towards the muzzle in a side view.
-  constexpr float reach[]={.521f,.495f,.568f,.238f,.238f,.238f};
+  constexpr float reach[]={.521f,.495f,.568f,.238f,.238f,.238f,.362f,.526f,.284f,.341f,.379f,.343f};
   float minimum=mix(id==Pika?.312f:.238f,reach[id],smooth(.005f,id==Pika?.51f:.72f,w));
   float lead=.5f*(depth+minimum+sqrt(sq(depth-minimum)+.0013f));
   float offset=grip.dot(axis.perp());
@@ -510,6 +696,9 @@ struct Pet{
   if(id==Turtle)anchor=approach.stepTo(anchor,mix(anchor,target,contactWeight),1.f);
   else anchor=approach.stepTo(anchor,target,contactWeight);
  }
+ bool vineAction()const{
+  return id==Snivy&&(anim.type==Act::Press||anim.type==Act::Happy||anim.type==Act::Look);
+ }
  void compose(float dt){
   const auto& m=model(id);const auto& t=themes[id];
   auto& pose=rig.pose;
@@ -520,6 +709,8 @@ struct Pet{
   float weight=smooth(0,.155f,f)*(1-smooth(.74f,1.f,f));
   float walking=pace*(1-feet.walking())*(1-approach.weight*(1-smooth(.78f,1.f,approach.phase)));
   float run=fast*walking,poke=reach();
+  // Closing the pointer gap is not a cue to take off.
+  if(id==Rowlet&&holding)run=min(fast,owl.flight)*walking;
   float ground=0,tilt=0,elongate=0,look=0,stepNear=0;
   float slap=0;
   float hScale=1-smooth(0,.8f,nap);
@@ -531,11 +722,53 @@ struct Pet{
    tilt=.031f*sin(3*tau*gait)*turn.x;
   }else{
   m.sample(pose,base,cycle((time+.1f)/max(1.f,m.clip(base).duration)));
+  gestures.prepare(m,pose);
   // The locomotion cycle is continuous across walk/run transitions.
-  m.sample(pose,base+30,gait,walking);
+  if(hovering(id))HoverFlight::sample(m,pose,gait,walking,fast);
+  else m.sample(pose,base+30,gait,walking);
   // Match the contacting foot when moving from walk into run.
-  constexpr float offset[]={-.378f,.018f,.028f,.063f,0.f,0.f};
-  m.sample(pose,base+100,cycle(gait+offset[id]),run);
+  constexpr float offset[]={-.378f,.018f,.028f,.063f,0.f,0.f,.02f,-.083f,.09f,.062f,.142f,.031f};
+  if(id==Emolga){
+   float free=(1-hang)*(1-roll)*(1-dizzy.hold)*(1-weight)*(1-smooth(0,.3f,nap));
+   glide.tick(dt,size,speed/size,path.activity,path.stillAge,gestures.glide(),
+              free*(1-feet.walking()),EmolgaFlight::footPhase(gait,beat.x));
+   glide.steadyTail(pose,walking,beat.x);
+   EmolgaFlight::sample(m,pose,glide.phase,sat(glide.spread.x),sat(glide.stream.x));
+  }else if(!hovering(id))m.sample(pose,id==Rowlet?20100:base+100,cycle(gait+offset[id]),run);
+  if(optional(id)){
+   float phase=tau*gait,surge=sat(sprint.x),banked=bank.x*turn.x;
+   switch(id){
+    case Piplup:{
+     // Waddle, run, then slide belly-first at high speed.
+     float glide=smooth(.48f,.97f,surge)*run;
+     m.sample(pose,10100,cycle(fly*2),glide);
+     tilt+=walking*(.073f-.045f*fast)*sin(phase)+.136f*banked*glide;
+     ground+=size*(.016f*glide-.017f*walking*sq(sin(phase)));
+     break;
+    }
+    case Eevee:
+     ground-=size*.034f*run*sq(sin(phase*.5f+.7f));
+     tilt+=.054f*banked*run+.027f*sin(phase)*walking;break;
+    case Jirachi:
+     ground+=size*((.039f-.022f*pace)*sin(fly*tau)-.065f-.083f*pace-.018f*extension.x);
+     tilt+=.209f*banked+(.063f-.029f*pace)*cos(fly*tau)+.057f*turn.x*extension.x;
+     look-=.049f*pace;break;
+    case Emolga:
+     ground-=size*(glide.lift(bank.x)+.018f*glide.running()*sq(sin(phase)));
+     // Settle into the last planted foot just before takeoff.
+     ground+=size*.022f*glide.running()*smooth(.015f,.104f,glide.runUp);
+     tilt+=sat(glide.spread.x)*(.255f*banked+.128f*path.lean);look-=.071f*sat(glide.height.x);break;
+    case Snivy:
+     tilt+=.059f*walking*sin(phase)+.091f*run*banked;
+     ground+=size*.012f*run;break;
+    case Rowlet:
+     // Wings lead on takeoff; the feet settle while the last flap closes.
+     ground-=size*(run*(.107f+.057f*surge+.039f*sin(phase+.35f)));
+     tilt+=.236f*run*banked+.044f*walking*sin(phase);
+     look-=.065f*run;
+     break;
+   }
+  }
   if(id==Turtle){ground-=size*.018f*walking*(sqrt(.0625f+sq(sin(gait*tau)))-.22f);tilt+=.032f*walking*sin(tau*gait);}
   if(id==Bulb)tilt+=.023f*sin(2*tau*gait)*run;
   if(id==Ember)ground-=size*.021f*run*sq(sin(tau*gait));
@@ -546,8 +779,11 @@ struct Pet{
    tilt+=.33f*banked+.052f*cos(fly*tau)+.075f*extension.x*turn.x;
    look-=.065f*pace;
   }
-  if(!cat){
+  if(!hovering(id)){
    float surge=sat(sprint.x)*run;
+   // Once airborne, height and banking come from the glide. Do not
+   // also apply a ground stride running on a different phase.
+   if(id==Emolga)surge*=1-sat(glide.height.x);
    ground-=size*.010f*surge*sq(sin(tau*gait));
    tilt+=turn.x*.081f*surge;
    powerStride(id,pose,surge);
@@ -590,10 +826,11 @@ struct Pet{
    tilt+=.114f*slap*turn.x;
    elongate+=.066f*slap;
   }else{
+  // The whips have independent clocks and a planted stance.
   if(cat&&(anim.type==Act::Press||anim.type==Act::Happy)){
    float kick=0;
    for(int i=0;i<(anim.type==Act::Happy?2:1);++i){
-    float u=(kickTime-(i?secondKick:0.f))/.27f;
+    float u=(kickTime-(i?secondKick:0.f))/.253f;
     float k=smooth(.033f,.369f,u)*(1-smooth(.47f,.985f,u));
     const auto& q=forms(id).kick[i];
     for(int j=20;j<35;j++)pose[j]=mix(pose[j],q[j],k);
@@ -601,11 +838,11 @@ struct Pet{
    }
    ground-=size*.021f*kick;
    tilt-=.065f*turn.x*kick;
-  }else switch(anim.type){
+  }else switch(vineAction()?Act::None:anim.type){
    case Act::Press:{
-    const int trigger[]={460,461,410,400,450};
-    const float beginAt[]={.09f,.04f,.17f,.265f,.25f};
-    const float hitAt[]={.68f,.55f,.39f,.44f,.535f};
+    const int trigger[]={460,461,410,400,450,0,400,410,461,410,461,400};
+    const float beginAt[]={.09f,.04f,.17f,.265f,.25f,0,.14f,.183f,.128f,.118f,.18f,.15f};
+    const float hitAt[]={.68f,.55f,.39f,.44f,.535f,0,.477f,.284f,.493f,.37f,.42f,.46f};
     float hit=smooth(0,.266f,f);
     float a=mix(beginAt[id],hitAt[id],hit)+smooth(.27f,1.f,f)*.24f;
     float power=smooth(0,.21f,f)*(1-smooth(.4f,.965f,f));
@@ -613,17 +850,33 @@ struct Pet{
      float release=smooth(.29f,.57f,f);
      m.sample(pose,460,a,power);
      m.sample(pose,462,smooth(.36f,.99f,f)*.71f,power*release);
-    }else m.sample(pose,trigger[id],a,power);
+    }else if(id==Rowlet||id==Piplup){
+     auto& peck=forms(id).grasp[0];
+     for(int j=0;j<m.nb;j++)pose[j]=mix(pose[j],peck[j],power*(id==Rowlet?.82f:.72f));
+    }else{
+     m.sample(pose,trigger[id],a,power);
+     if(id==Jirachi){tilt+=turn.x*.128f*power;ground+=size*.056f*power;}
+    }
     break;
    }
    case Act::Happy:{
+    if(optional(id)){
+     // The first and returning contacts use one continuous curve. Do
+     // not restart the clip when interrupted by a second tap.
+     float skip=sq(sin(pi*sat((f-.032f)/.44f)))+.78f*sq(sin(pi*sat((f-.46f)/.527f)));
+     int key=id==Piplup?450:id==Rowlet?410:550;
+     m.sample(pose,key,f,weight);
+     ground-=size*skip*(id==Emolga?.038f:.092f);
+     tilt+=turn.x*(.121f*sin(tau*f)*weight);
+     break;
+    }
     m.sample(pose,id==Bulb?410:550,f,weight);
     ground-=size*.08f*swing;
     tilt+=.095f*sin(tau*f)*turn.x;
     break;
    }
    case Act::Look:{
-    int action[]={340,560,320,560,560};
+    int action[]={340,560,320,560,560,0,550,400,410,560,560,511};
     m.sample(pose,action[id],f,weight);
     stepNear+=.078f*swing;
     tilt-=.096f*swing*turn.x;
@@ -635,13 +888,19 @@ struct Pet{
     ground+=size*.041f*weight;break;
    case Act::Drop:
     if(id!=Ember){
-     m.sample(pose,cat?462:155,f,weight*dropPower);
+     m.sample(pose,cat?462:id==Emolga?320:155,f,weight*dropPower);
+     // On opening at a screen edge, unfold the wide streamers along
+     // with the arms. A late whip would push the whole star sideways.
+     if(id==Jirachi&&edgeOpening>0)IdleGestures::relaxStreamers(pose,.62f*edgeOpening*weight*dropPower);
      elongate-=.098f*at(f,.315f,.19f)*dropPower;
      ground+=size*.045f*at(f,.315f,.18f)*dropPower;
     }
     break;
    case Act::Jump:{
-    if(cat)m.sample(pose,30,cycle(gait+.22f*f),weight*.76f);
+    if(hovering(id))m.sample(pose,30,cycle(gait+.22f*f),weight*.76f);
+    else if(id==Emolga||id==Rowlet)
+     m.sample(pose,id==Emolga?100:20100,cycle(gait+.54f*f),weight);
+
     else{
      m.sample(pose,150,smooth(.0f,.26f,f),weight);
      m.sample(pose,151,smooth(.16f,.71f,f),weight*smooth(.14f,.30f,f));
@@ -656,7 +915,14 @@ struct Pet{
    case Act::Glance:
     m.sample(pose,base+10,f,weight);break;
    case Act::Wake:
-    m.sample(pose,base+282,mix(.18f,1.f,f),min(1.f,1.15f-f)*(1-.82f*pace));break;
+    if(optional(id)){
+     // Follow the eyes and ears through the provided waking track.
+     // On a sudden departure the first strides replace the yawn.
+     float blend=(1-smooth(.65f,.995f,f))*(1-.87f*smooth(.14f,.86f,pace));
+     m.sample(pose,282,mix(.009f,1.f,f),blend);
+     if(id==Jirachi)IdleGestures::relaxStreamers(pose,.708f*blend);
+    }else m.sample(pose,base+282,mix(.18f,1.f,f),min(1.f,1.15f-f)*(1-.82f*pace));
+    break;
    default:break;
   }
   if(hang>.001f){
@@ -669,20 +935,41 @@ struct Pet{
      Joint grip=mix(q[0][j],q[1][j],close);
      pose[j]=mix(pose[j],mix(grip,q[2][j],close*sat(brace.x)),hang);
     }
+   }else if(optional(id)){
+    const auto& q=forms(id).grasp;
+    float close=smooth(.38f,.94f,hang);
+    for(int j=0;j<m.nb;j++)
+     pose[j]=mix(pose[j],mix(q[0][j],q[1][j],close),hang);
    }else m.sample(pose,461,cycle(time*.97f),hang);
    ground=mix(ground,id==Ember?0.f:size*(cat?-.071f:-.043f),hang);
    tilt+=hang*clamp(.16f*trail.x/(size*.9f),-.21f,.21f);
   }
-  if(nap>0){
-   float sleepBlend=smooth(0,.315f,nap);
-   if(nap<1.38f)m.sample(pose,base+280,sat(nap/1.38f),sleepBlend);
-   else m.sample(pose,base+281,cycle((nap-1.38f)/3.6f),sleepBlend);
-   if(cat)ground+=size*.137f*sleepBlend;
+  if(nap>0&&!gestures.perched()){
+   float sleepBlend=smooth(0,id==Jirachi?.648f:.315f,nap);
+   if(id==Jirachi&&nap<1.38f){
+    // Retain the yawn and nod. The authored yawn also whips both
+    // streamers down and back up. Let them settle directly into the
+    // breathing loop with a little more delay on each free link.
+    Joint ribbon[12];
+    for(int j=0;j<12;j++)ribbon[j]=pose[50+j];
+    m.sample(pose,280,nap/1.38f,sleepBlend);
+    Pose rest;m.sample(rest,281,1+(nap-1.38f)/3.6f);
+    IdleGestures::relaxStreamers(rest);
+    for(int j=0;j<12;j++){
+     float lag=.052f*(j%6);
+     pose[50+j]=mix(ribbon[j],rest[50+j],smooth(.026f+lag,1.21f+.54f*lag,nap));
+    }
+   }else if(nap<1.38f)m.sample(pose,base+280,sat(nap/1.38f),sleepBlend);
+   else{
+    m.sample(pose,base+281,cycle((nap-1.38f)/3.6f),sleepBlend);
+    if(id==Jirachi)IdleGestures::relaxStreamers(pose);
+   }
+   if(hovering(id))ground+=size*.137f*sleepBlend;
    stepNear-=.025f*sleepBlend;
   }
   if(!fish&&nap<=0&&hang<.1f&&anim.type==Act::None){
    float eye=cycle((time+.541f*id)/4.12f);
-   float blink=smooth(.0f,.014f,eye)*(1-smooth(.019f,.037f,eye));
+   float blink=max(gestures.blink(id),smooth(.0f,.014f,eye)*(1-smooth(.019f,.037f,eye)));
    if(blink>.001f)m.sample(pose,281,.35f,blink,2);
   }
   }
@@ -697,22 +984,22 @@ struct Pet{
   ground=travelHeight+size*actionHeight.x;tilt=travelTilt+actionRoll.x;
   elongate=travelStretch+actionStretch.x;stepNear=actionNear.x;
   rig.resolve(dt,m.nb,anim.type!=Act::None||hang>.005f||nap>.001f,sprint.x);
-  float pressPower=poke-recoil.x;
-  const float reachByType[]={.143f,.125f,.104f,.143f,.139f,.115f};
+  float pressPower=(poke-recoil.x)*(id==Snivy?.15f:1.f);
+  const float reachByType[]={.143f,.125f,.104f,.143f,.139f,.115f,.113f,.144f,.137f,.14f,.133f,.096f};
   stepNear+=pressPower*reachByType[id]+hang*(id==Ember?0.f:id==Turtle||id==Bulb?.028f:.093f)+.028f*linkAmount*(1-.78f*path.cam);
   tilt+=pressPower*turn.x*-aim.y*(cat?.174f:.158f);
-  elongate+=-.088f*poke+.151f*recoil.x;
+  elongate+=(-.088f*poke+.151f*recoil.x)*(id==Snivy?.27f:1.f);
   tilt+=turn.x*.037f*run;
   ground-=.054f*size*hoverLift.x*(1-.78f*path.cam);
   float moving=mix(path.cam, .69f+.21f*path.cam,haul);
   float idlePitch=cat?.093f:id==Bulb?.166f:.158f;
-  const float high[]={.32f,.339f,.42f,.342f,.358f,.46f};
+  const float high[]={.32f,.339f,.42f,.342f,.358f,.46f,.329f,.412f,.338f,.354f,.381f,.306f};
   view=View{};
   view.yaw=path.yaw.a-6*rad*linkAmount*turn.x*(1-moving)+rollFacing.a;
   float straight=cos(path.yaw.a),back=smooth(.0f,1.f,-straight);
   float pitch=high[id]-.051f*sq(turn.x)+back*(cat?.161f:.116f);
   view.pitch=mix(idlePitch,pitch,moving)+look;
-  if(id==Bulb){
+  if(id==Bulb||id==Snivy){
    // Look over the seed when facing away to keep the closed tips
    // visible beyond the snout. Both vines turn with the entire body.
    float overhead=mix(smooth(-.12f,.985f,-straight),sq(.5f-.5f*straight),.1f);
@@ -728,7 +1015,7 @@ struct Pet{
    corner.to(diff*cornerZone,33.f,.99f,dt);
    view.yaw+=planted*corner.x;
    float edgePitch=edge.y>0?.656f:1.239f;
-   view.pitch=mix(view.pitch,mix(.407f+.695f*overhead,edgePitch,brace.x),planted);
+   view.pitch=mix(view.pitch,mix(.407f+(id==Snivy?.932f:.695f)*overhead,edgePitch,brace.x),planted);
    tilt+=planted*brace.x*(edge.y>0?.059f:-.039f)*edge.x;
   }
   if(id==Ember){
@@ -752,6 +1039,48 @@ struct Pet{
    // is continuous at mouse-up, even at a near-vertical viewing angle.
    view.pitch=mix(view.pitch,pitch,sat(gripWeight.x));
   }
+  if(optional(id)&&id!=Snivy){
+   // Rise to an over-shoulder view on an upward drag. Retain a low
+   // face-on view, with no left/right branch to snap across the front.
+   float overhead=smooth(.02f,.98f,-straight);
+   float facePitch=id==Jirachi?.28f:id==Emolga?.235f:.29f;
+   shoulderView.to(overhead,34.f,.99f,dt);
+   // Lean into the last paw-length of a corner. The ears fold back
+   // before they can hit the monitor. Only a hand already facing out
+   // can steer the camera, so passing through the middle never flips it.
+   struct Reach {float upper,lower,yawUp,yawDown,rollUp,rollDown,side;};
+   static constexpr Reach poseAtEdge[]={
+    {1.26f, .84f,  .13f,-.17f,   0,-.32f, .65f}, // flippers
+    {1.43f, .72f,  0,    0,   -.11f,-.30f,.32f}, // ears
+    { .51f, .19f,  .19f, .20f, .43f, .30f, .66f}, // tags
+    {1.37f, .79f,  .03f,-.14f,   0,-.28f,.25f}, // membrane
+    {},                                         // vines turn separately
+    {1.28f, .71f,  0,    .10f,   0, .09f,.31f} // wings
+   };
+   auto& edge=poseAtEdge[id-Count];
+   float nx=(min(tip.x-screen.left,screen.right-tip.x)-3)/size;
+   float ny=(min(tip.y-screen.top,screen.bottom-tip.y)-3)/size;
+   V dir{signf(tip.x-middle(screen).x),signf(tip.y-middle(screen).y)};
+   float nearX=1-smooth(.02f,1.33f,nx),nearY=1-smooth(.02f,1.33f,ny);
+   float yawDelta=wrap(Pursuit::face(dir)-view.yaw);
+   float reach=nearX*nearY*(1-smooth(.23f,1.19f,abs(yawDelta)));
+   bool top=dir.y<0;
+   float along=nearX*smooth(.38f,.93f,sin(view.yaw)*dir.x);
+   float baseline=facePitch+.95f*shoulderView.x;
+   float goal=mix(baseline,edge.side,along);
+   goal=mix(goal,top?edge.upper:edge.lower,reach);
+   edgeTilt.to(goal-baseline,38,.985f,dt);
+   corner.to(reach*(yawDelta+dir.x*(top?edge.yawUp:edge.yawDown)),38,.985f,dt);
+   // At a side wall the owl can no longer step closer. Tip the beak
+   // forward above the same footing. Corners have their own approach.
+   float bill=id==Rowlet?.29f*along*(1-nearY):0.f;
+   edgeBank.to(dir.x*(bill+reach*(top?edge.rollUp:edge.rollDown)),38,.985f,dt);
+   brace.to(reach,44,.98f,dt);
+   float g=sat(gripWeight.x);
+   tilt+=g*edgeBank.x;
+   view.yaw+=g*corner.x;
+   view.pitch=mix(view.pitch,clamp(baseline+edgeTilt.x,.17f,1.52f),g);
+  }
   view.roll=tilt+path.lean*straight*(cat?.198f:.098f)*(1-hang);
   view.headYaw=path.glance*(cat?.35f:fish?.067f:.326f)*(1-.55f*hang);
   // Keep depth readable while allowing the outer end to follow behind.
@@ -770,9 +1099,10 @@ struct Pet{
   a.earTilt=freeMotion*earRoll.x*(id==Pika?.145f:.051f);
   a.earEnd=freeMotion*earTipRoll.x*.113f;
   a.earPitch=freeMotion*earBase.x*(id==Pika?.18f:.07f);
+  if(id==Eevee||id==Emolga)a.earPitch-=.91f*sat(brace.x)*sat(gripWeight.x);
   a.earBend=freeMotion*earTip.x*.14f;
-  constexpr float yawScale[]={.125f,.154f,0,.153f,.217f,.208f};
-  constexpr float bendScale[]={.084f,.094f,0,.076f,.134f,.078f};
+  constexpr float yawScale[]={.125f,.154f,0,.153f,.217f,.208f,0,.212f,.134f,.159f,.192f,.124f};
+  constexpr float bendScale[]={.084f,.094f,0,.076f,.134f,.078f,0,.12f,.107f,.142f,.104f,.06f};
   for(int i=0;i<7;i++){
    float amount=freeMotion*(1-.049f*i);
    a.curl[i]=-amount*yawScale[id]*flex[i].x;
@@ -783,24 +1113,35 @@ struct Pet{
   view.vines=(id==Bulb&&anim.type==Act::Happy)?.74f*smooth(.023f,.254f,f)*(1-smooth(.394f,.692f,f)):0.f;
   view.closed=fish&&(nap>1.17f||anim.type==Act::Dizzy);
   view.fire=time;
-  if(id==Pika&&cfg.effects){
+  if(id==Emolga){
+   float eye=cycle((time+.541f*id)/4.12f);
+   float blink=max(gestures.blink(id),smooth(.0f,.014f,eye)*(1-smooth(.019f,.037f,eye)));
+   view.eyeClosure=max(smooth(.32f,1.04f,nap),max(blink,dizzy.down));
+   view.smile=(anim.type==Act::Happy||anim.type==Act::Press)?weight:0;
+  }
+  if((id==Pika||id==Emolga)&&cfg.effects){
    view.charge=smooth(.33f,.93f,hang)*(1-roll);
    view.chargeAge=held;
   }
-  if(id==Bulb){
+  if(id==Bulb||id==Snivy){
    view.snare=smooth(.039f,.96f,whip.x)*(1-roll);
   }
+  if(id==Snivy)attack.apply(view,(1-roll)*(1-dizzy.hold));
   float sideStep=path.plant*(1-hang);
   a.step=sideStep;
-  if(id<=Ember){
+  if(stepsOnGround(id)){
    float power=freeMotion*(1-roll);
    feet.apply(a,power);
    view.roll+=feet.sway.x*.038f*power;
    a.headRoll-=feet.sway.x*.031f*power;
-   ground-=size*.012f*feet.bob.x*power;
+   // Weight already rises on an uphill step. Use a smaller vertical
+   // bounce there so lifting the rear paw doesn't double the climb.
+   float slope=smooth(.036f,.27f,abs(path.arrivalLift-path.departureLift));
+   float uphill=feet.walking()*slope*(1-ease(path.gripFloor));
+   ground-=size*mix(.012f,.007f,uphill)*feet.bob.x*power;
   }
   float closeStep=approach.step(a,id,view.yaw)*(1-roll);
-  if(id<=Ember){
+  if(stepsOnGround(id)){
    float launch=approach.active?approach.motion*(1-smooth(.68f,1.f,approach.phase)):0;
    // Pika finishes the approach on clip 461. Once latched, keep its
    // hind paws tucked even when the cursor accelerates or turns.
@@ -816,19 +1157,75 @@ struct Pet{
   life.apply(view,id,freeMotion*(1-roll)*(1-.65f*path.plant));
   if(fish)a.fin+=.59f*smooth(.09f,.26f,-actionHeight.x)*(1-roll)*(1-dizzy.hold);
   if(id==Ember)breath.apply(view,freeMotion*(1-roll));
+  if(optional(id)){
+   float alert=1-smooth(0,.42f,nap);
+   if(gestures.perched())alert=1-gestures.doze*(1-smooth(0,.94f,gestures.fade));
+   float alive=(1-roll)*(1-dizzy.hold)*alert;
+   float free=freeMotion*(1-roll),tipWave=time*4.9f;
+   float t=cycle(time/6.16f)*6.16f;
+   switch(id){
+    case Piplup:{
+     float flick=free*(at(t,2.62f,.27f)-at(t,2.89f,.22f));
+     a.elbow[0].y-=.233f*max(0.f,flick);
+     a.elbow[1].y+=.233f*max(0.f,-flick);
+     a.headRoll+=.085f*free*sin(tipWave*.64f);break;}
+    case Eevee:
+     view.tailYaw+=alive*(.189f+.103f*hang+.182f*poke)*sin(6.1f*time+sin(2.1f*time));
+     a.lift[1]+=.103f*alive*sin(6.1f*time-.37f);
+     a.earPitch-=.247f*run*free;break;
+    case Jirachi:
+     view.headYaw+=free*(.113f-.076f*pace)*sin(tipWave*.43f);
+     {
+      float flow=(1-roll)*(1-dizzy.hold)*(1-smooth(0,1.28f,nap));
+      if(anim.type==Act::Wake)flow*=smooth(0,.46f,f);
+      for(int j=0;j<6;j++)a.lift[j]+=flow*.034f*sin(2.61f*time-.384f*j);
+     }
+     view.roll+=alive*.046f*hang*cos(6.4f*time);break;
+    case Emolga:{
+     glide.pose(a,(1-hang)*(1-roll)*(1-dizzy.hold));
+     glide.jog(a,gait,beat.x,walking*free);
+     float airborne=sat(glide.height.x)*(1-hang)*(1-roll)*(1-dizzy.hold);
+     a.earPitch-=.241f*run*free;
+     if(airborne>.005f){
+      // The shadow stays on the ground as the glider rises.
+      view.shadow=.49f*airborne;view.span=.255f-.045f*airborne;
+      view.shade={0,.363f+glide.lift(bank.x)};
+     }
+     view.tailYaw+=alive*.187f*sin(tipWave);break;}
+    case Snivy:
+     for(int j=0;j<4;j++)a.curl[j]+=alive*.092f*sin(tipWave*.77f-.55f*j);
+     a.headRoll+=free*.08f*sin(.42f*tipWave);break;
+    case Rowlet:
+     view.headYaw+=free*(.285f*path.glance+.439f*(at(t,2.63f,.30f)-at(t,3.55f,.33f)));
+     a.headRoll+=free*(.21f*at(t,2.76f,.32f)-.147f*at(t,3.62f,.33f));break;
+   }
+  }
+  response.apply(view,id,(1-roll)*(1-dizzy.hold)*(1-hang));
+  float heldCharge=view.charge;
+  float idleStrength=gestures.perched()?(1-hang)*(1-dizzy.hold):freeMotion;
+  ground-=size*gestures.apply(view,id,cfg.effects,idleStrength*(1-roll));
+  if(id==Eevee)riseStep.pose(a,pace);
+  if(id==Piplup)a.flipperRoom=(1-hang)*(1-roll)*(1-dizzy.hold);
+  float decorate=1-smooth(.02f,.98f,letter.u);
+  view.play.weight*=decorate;
+  view.charge=mix(heldCharge,view.charge,decorate);
   waiting.look(view,id,sat(busyBlend.x)*(1-.86f*pace)*(1-roll)*freeMotion,size,ground);
+  if(id==Jirachi&&cfg.effects)view.crownLight=wheel.crown();
   if(roll>.00001f||wheel.active()){
    float angle=wheel.angle();
    rollPose(id,pose,view,roll,angle,wheel.bearing);
-   if(id>Ember)a.step*=1-roll;
+   if(!stepsOnGround(id))a.step*=1-roll;
    float bounce=sq(sin(angle*.5f));
-   constexpr float groundLevel[]={.069f,.062f,-.041f,.034f,-.042f,.043f};
+   constexpr float groundLevel[]={.069f,.062f,-.041f,.034f,-.042f,.043f,.064f,.047f,-.024f,.028f,.047f,.008f};
    float toe=fish?.069f:id==Turtle?.021f:.016f;
    ground=mix(ground,size*(groundLevel[id]-toe*bounce),roll);
    stepNear*=1-roll;
   }
+  // Enlarge only the companion, including its projected grip and floor
+  // contact. Keep the marker, slider, chase distances and gallery fixed.
+  if(id==Eevee||id==Jirachi||id==Emolga||id==Snivy)view.zoom*=1.10f;
   V target=footprint(size,stepNear,hang);
-  if(fish||cat)target.y+=ground;
+  if(fish||hovering(id))target.y+=ground;
   else target.y+=ground*hScale;
   anchor=dizzy.target+target;
   dizzy.apply(view,anchor,size,id,pose,dt);
@@ -844,7 +1241,7 @@ struct Pet{
    anchor=mix(carry,anchor,u*u*u*(10+u*(6*u-15)));
   }
   float padX=size*(fish?.60f:.55f)+2,padY=size*(nap>.9f?.56f:.545f)+2;
-  if(id==Ember||id==Bulb){
+  if(id==Ember||id==Bulb||optional(id)){
    // When the paws or vines reach a display edge, let the live
    // contour position the whole pet instead of the walking margin.
    float release=smooth(.06f,.92f,gripWeight.x)*(1-roll);
@@ -864,6 +1261,7 @@ struct Pet{
    if(height(screen)>2*padY)fishFloor=clamp(fishFloor,screen.top+padY,screen.bottom-padY);
   }
   if(height(screen)>2*padY)anchor.y=clamp(anchor.y,screen.top+padY,screen.bottom-padY);
+  if(id==Snivy&&attack.active())attack.aim(view,anchor,size);
   if(dt>0){
    if(hasSpeed){
     V next=(anchor-priorAnchor)/dt;

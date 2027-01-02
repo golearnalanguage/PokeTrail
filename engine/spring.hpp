@@ -22,18 +22,35 @@ struct Damped {
 };
 struct Chase{
  Damped x,y;
- V sample(V dp,float dt,float speed,float size){
-  float w=mix(19.f,57.f,speed),d=.865f;
-  x.track(dp.x,dt,w,d);y.track(dp.y,dt,w,d);
-  V e{x.x,y.x};
-  // A continuous compression of long lags prevents a visible crease as
-  // the pointer accelerates through the normal trailing distance.
-  float limit=size*mix(2.23f,1.08f,speed);
-  float stretch=e.len2()/sq(limit);
-  if(stretch>16){ // OS warp, well beyond the visible response
-   float f=4/sqrt(stretch);e*=f;x.x=e.x;y.x=e.y;x.v*=f;y.v*=f;stretch=16;
+ // Keep the state in the same space as the visible support. Compressing
+ // the lag *after* integration put a fraction of each raw mouse report
+ // straight back into the motion. Increase the restoring force gradually
+ // with distance instead, evaluated halfway along this integration step.
+ V sample(V dp,float dt,float speed,float size,float space=0.f){
+  float base=mix(19.f,57.f,speed),limit=size*mix(2.23f,1.08f,speed);
+  V midpoint=V{x.x,y.x}-dp*.5f;
+  if(space>0){
+   // Opening the resting gap also gives a sustained stroke more travel.
+   // Use the spring's actual deflection so a tiny adjustment still feels
+   // immediate. No new state to drop on a reversal or a missed report.
+   float d2=midpoint.len2();
+   float stretch=1.f+space/(.84f*size+.60f*space)*(1-.67f*speed)*d2/(d2+sq(.39f*size));
+   base/=stretch;
+   limit*=stretch;
   }
-  return e/sqrt(sqrt(1+stretch*stretch));
+  float r2=midpoint.len2()/sq(limit);
+  float gain=.41f*sq(r2)*base;
+  float w=base+gain/sqrt(1+sq(gain/(88.f-base)));
+  if(space>0){
+   // On a hard stop the stored velocity can carry the body past the
+   // marker. Recover the braking force before the remaining travel
+   // drops below a single stride. Tangential speed is a turn, not a stop.
+   float rate=-V{x.v,y.v}.dot(midpoint)/(midpoint.len2()+sq(.20f*size));
+   float faster=max(0.f,min(88.f,rate)-w);
+   w+=faster*smooth(0.f,.27f*w,faster)*smooth(0.f,12.f,space);
+  }
+  x.track(dp.x,dt,w,.905f);y.track(dp.y,dt,w,.905f);
+  return {x.x,y.x};
  }
 };
 }

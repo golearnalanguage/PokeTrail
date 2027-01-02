@@ -10,6 +10,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,8 +25,8 @@ PLATFORMS = ('Windows', 'macOS')
 BINARIES = tuple(f'PokeTrail-{VERSION}-{kind}.zip' for kind in PLATFORMS)
 # Kept releases use their original binaries. A retired bookmark falls back to the current release.
 PAST_VERSIONS = ('2.0', '2.0.1', '2.1.0', '2.1.1', '2.2.0', '2.2.1',
-                 '2.3.0', '2.3.1', '2.3.2', '2.3.3', '2.3.4', '2.3.5', '2.3.6')
-HISTORY = ('2.3.5', '2.2.1', '2.1.1')
+                 '2.3.0', '2.3.1', '2.3.2', '2.3.3', '2.3.4', '2.3.5', '2.3.6', '2.3.7', '2.3.8')
+HISTORY = ('2.3.8', '2.2.1', '2.1.1')
 ARCHIVES = tuple(f'PokeTrail-{v}-{kind}.zip' for v in HISTORY for kind in PLATFORMS)
 # Include the six resources and the macOS thumbnails, never the entire checkout.
 DESKTOP = (
@@ -33,16 +34,18 @@ DESKTOP = (
     'engine/*.cmd', 'engine/*.cpp', 'engine/*.hpp', 'engine/*.rc', 'engine/*.ico',
     'engine/*.manifest', 'engine/*.py', 'mac/*.h', 'mac/*.mm', 'mac/*.sh',
     'mac/*.ps1', 'mac/*.py', 'portable/*.hpp', 'portable/models/*.ptm',
-    'source/*.py', 'source/*.cmd', 'source/*.cpp',
+    'source/*.py', 'source/*.cmd', 'source/*.cpp', 'source/*.hpp', 'source/*.json', 'source/*.ps1',
+    'portable/*.cpp', 'assets/catalog/*.png', 'docs/companions.md',
 )
 PUBLIC = (
     'index.html', 'style.css', 'site.js', 'art/*.png', 'art/*.svg', 'art/*.ico',
     'lib/*.js', 'lib/*.wasm', 'models/*.ptm', 'fonts/*.woff2', 'fonts/*-LICENSE.txt',
     'download/update-v1.bin', 'download/history-sha256.txt',
+    'download/companions/catalog-1.bin', 'download/companions/*.ptp',
     *('download/' + name for name in (*BINARIES, *ARCHIVES)),
 )
 TEXT_SOURCE = {'.cmd', '.cpp', '.h', '.hpp', '.manifest', '.md', '.mm',
-               '.ps1', '.py', '.rc', '.sh', '.txt'}
+               '.ps1', '.py', '.rc', '.sh', '.txt', '.json'}
 
 
 def tracked_files():
@@ -79,6 +82,10 @@ def make_source(output, tracked):
     required.update({'engine/manifest.hpp', 'engine/publisher.hpp', 'engine/install.hpp', 'mac/update.h'})
     required.update({'engine/breath.hpp', 'engine/continuity.hpp', 'engine/layercheck.hpp', 'engine/menucheck.hpp', 'engine/taskbarcheck.hpp'})
     required.update(f'assets/{n:03d}.pet' for n in (1, 4, 7, 25, 129, 151))
+    required.update(f'assets/catalog/{n}.png' for n in (393, 133, 385, 587, 495, 722))
+    required.update({'engine/catalog.hpp', 'engine/collection.hpp', 'engine/companions.hpp', 'mac/companions.h',
+                     'mac/collection.h', 'source/companion-revisions.json', 'source/offline.py',
+                     'source/panel_check.cmd', 'source/panel_check.cpp'})
     required.update(f'portable/models/{i}.ptm' for i in range(6))
     required.update(f'checks/posters/mini{i}.png' for i in range(6))
     missing = required.difference(rel.as_posix() for rel in files)
@@ -155,7 +162,9 @@ def build():
     for rel in collect(SITE, PUBLIC, tracked):
         (DIST / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(SITE / rel, DIST / rel)
-    for i in range(6):
+    subprocess.run(['node', str(ROOT / 'web/verify-companions.mjs'), str(DIST)], check=True)
+    subprocess.run([sys.executable, str(ROOT / 'source/offline.py'), str(downloads)], check=True)
+    for i in range(12):
         for rel in (f'models/{i}.ptm', f'art/mini{i}.png', f'art/pose{i}.png'):
             if not (DIST / rel).is_file():
                 raise FileNotFoundError(rel)
@@ -170,6 +179,8 @@ def build():
         if platform == 'Windows':
             (downloads / f'PokeTrail-{VERSION}.exe').write_bytes(exe)
         checks.append(line)
+    offline = downloads / 'PokeTrail-Companions.zip'
+    checks.append(f'{digest(offline)}  {offline.name}')
     verify_history(downloads)
     # The updater uses the very same executable that is inside the public ZIP.
     subprocess.run(['node', str(ROOT / 'web/verify-update.mjs'), str(downloads), VERSION], check=True)
@@ -177,6 +188,8 @@ def build():
     (DIST / 'version.txt').write_bytes((VERSION + '\n').encode('ascii'))
     (DIST / '_headers').write_bytes(
         b'/version.txt\n  Cache-Control: no-store, max-age=0\n  X-Content-Type-Options: nosniff\n'
+        b'/download/companions/catalog-1.bin\n  Cache-Control: no-store, max-age=0\n  X-Content-Type-Options: nosniff\n'
+        b'/download/PokeTrail-Companions.zip\n  Cache-Control: no-cache\n  X-Content-Type-Options: nosniff\n'
         b'/download/update-v1.bin\n  Cache-Control: no-store, max-age=0\n  X-Content-Type-Options: nosniff\n')
     (downloads / 'SHA256SUMS.txt').write_bytes(('\n'.join(checks) + '\n').encode('ascii'))
     (DIST / '_redirects').write_text(''.join(redirects()), encoding='ascii', newline='\n')

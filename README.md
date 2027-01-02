@@ -2,9 +2,15 @@
 
 **[下载桌面端源码 ZIP](https://github.com/KAHAX/PokeTrail/archive/refs/heads/main.zip)** · [在线体验与应用下载](https://poketrail.pages.dev/) · [Windows 使用说明](docs/windows.txt) · [Mac 使用说明](docs/macos.txt)
 
-六只伙伴在桌面上跟着鼠标跑、飞或跳。Windows 和 macOS 共用骨骼、材质、动作与跟随算法。网页的 3D 体验使用同一套引擎。
+十二只伙伴在桌面上跟着鼠标跑、飞或跳。Windows 和 macOS 共用骨骼、材质、动作与跟随算法。网页的 3D 体验使用同一套引擎。
 
 网站页脚的「源码」会在新标签页打开本仓库。点击上方「下载桌面端源码 ZIP」或选择 **Code → Download ZIP**，即可获取 Windows 和 macOS 源码、模型、缩略图、构建脚本和说明。要开发网页，请用 Git 克隆完整仓库。此项目是非官方同人作品，请仅在获得相关素材使用许可的范围内使用。
+
+**3.0.0** 新增波加曼、伊布、基拉祈、电飞鼠、藤藤蛇和木木枭。原有六只随应用提供。点列表两侧的箭头翻页，选中新伙伴后按需安装，可以单独更新或卸载。网页翻页时也会保留当前伙伴。伊布和波加曼能边翻滚边转向。
+
+**伙伴下载失败时**，可以从[官网的离线安装说明](https://poketrail.pages.dev/#offline)获取六只新伙伴的通用资源包。退出应用，解压后把整个 `CompanionStore` 文件夹放在 `PokeTrail.exe` 或 `PokeTrail.app` 旁边，再次启动会逐只校验并导入。资源包不含主程序。详见[伙伴的安装和构建](docs/companions.md)。
+
+**2.3.8** Windows 托盘和 Mac 菜单栏中的录屏选项改为「允许录屏显示伙伴（串流显示）」。如果大屏只看到圆点，勾选此项并在串流软件中捕获整个显示器。选项仅在本次运行生效。
 
 **2.3.7** 修复了 Windows 任务栏缩略图之间移动时，伙伴闪烁、短暂消失或突然变小的问题。快速划过卡片边缘时，伙伴的脚步更连贯。仍保留原有六只伙伴。Mac 测试版同步版本号。
 
@@ -34,8 +40,9 @@ Windows 版会读取鼠标所在显示器的刷新率和缩放比例，跨屏时
 
 **2.1.0** 同步更新 Windows、Mac 测试版和网页试用区。Windows 改为在同一画面里绘制伙伴与形变轮廓，减少打字、经过图文和任务栏边缘时的跳闪。
 
-- **指针间距** 沿停靠方向额外拉开 0 到 35 个逻辑像素，默认 +0。调整即时生效，长按抓取时会靠近圆点。桌面端自动保留设置。
-- **截图与录屏** Windows 10 2004 及以上版本默认从支持窗口排除的截图和录屏中隐藏桌面伙伴及彩色指针。要录制效果，右键托盘图标，勾选「允许录屏显示伙伴」。取消勾选或重启 PokéTrail 后恢复隐藏。只影响桌面浮层，面板和网页仍可正常截图。任务栏预览附近的伙伴与圆点由系统光标显示。若录屏工具单独采集系统鼠标，请在工具中关闭录制光标。
+- **指针间距** 沿右上方斜线额外拉开 0 到 50 个逻辑像素，默认 +0。间距越大，移动时伙伴会多追一段。长按时伙伴会靠近圆点。桌面端自动保留设置。
+- **串流与录屏** 大屏只显示圆点时，右键 Windows 托盘里的 PokéTrail 图标，或打开 Mac 菜单栏的 PokéTrail 菜单，勾选「允许录屏显示伙伴（串流显示）」。在串流软件中捕获整个显示器，并按需开启光标采集。只采集游戏或单个窗口时，独立的伙伴浮层可能不会出现在画面里。
+- **截图** Windows 10 2004 及以上版本默认在支持的捕获工具中隐藏伙伴浮层。允许录屏期间，截图也可能包含伙伴。取消勾选或重启 PokéTrail 后恢复默认隐藏。部分工具会单独采集系统光标，仍可能显示圆点或任务栏预览上的伙伴。要得到干净的画面，可暂停桌面指针并关闭工具里的光标采集。
 - **Mac 截图** 菜单栏里有相同的临时选项。应用在识别到系统截屏工具进入前台时让出指针。新版 macOS 可能忽略窗口的共享设置，快捷全屏截图和第三方录屏仍有可能拍到伙伴。需要确保画面干净时，先暂停桌面指针。
 - **检查并更新** 启动后和运行期间每天通过 HTTPS 读取官网签名版本清单，网络失败时约 3 小时后重试。请求不携带鼠标轨迹、输入内容、设置或设备标识。主动点击面板、Windows 托盘或 Mac 菜单栏里的「检查并更新」时，若发现新版就直接更新。收到提醒后也可以点击「一键更新」。更新过程只重启 PokéTrail。系统可能要求确认应用权限。
 - **从旧版升级** 2.2.1 及更早版本需要手动下载 2.3.0 或更新版本一次。退出旧版，解压新版并打开。Windows 已启用登录启动的用户请在新版中重新打开该开关。之后请保留程序文件名和位置，并确保当前位置可写。Mac 上请保留完整的 PokeTrail.app。
@@ -62,7 +69,7 @@ open release/PokeTrail.app
 
 ## 第一次使用
 
-- **Windows 10 / 11 x64**　解压后把文件夹放在固定位置，从托盘退出旧版，双击 PokeTrail.exe。选择伙伴，关掉「保留系统指针」，点击「启用桌面指针」，打开「登录时自动启用」。点减号收进托盘，关闭按钮会退出。详见 [Windows 说明](docs/windows.txt)。
+- **Windows 10 / 11 x64**　解压后把文件夹放在固定位置，从托盘退出旧版，双击 PokeTrail.exe。选择伙伴，关掉「保留系统指针」，点击「启用桌面指针」，打开「登录时自动启用」。点「−」最小化到任务栏，点「×」收至系统托盘。要完全退出，右击托盘图标选择「退出并还原指针」。详见 [Windows 说明](docs/windows.txt)。
 - **macOS 13+ 测试版**　在访达里解压，将整个 PokeTrail.app 放进「应用程序」。选择并启用伙伴，勾选「登录时自动启用」。若未注册成功，在「系统设置 › 通用 › 登录项与扩展」中添加一次。关闭设置窗口后从菜单栏爪印管理。详见 [Mac 说明](docs/macos.txt)。
 - **登录与退出**　设置一次后，进入当前账户时会在后台显示伙伴。3D 动画需要应用运行，系统的登录画面、锁屏和安全桌面沿用原指针。先关闭登录选项，再退出应用，便能恢复原来的使用方式。手动添加的登录项也需手动移除。
 - **发行状态**　Windows 未用商业发布者证书签名。Mac 安装包仅做了本地临时签名，未使用 Apple Developer ID，未经公证，也没有在 Mac 真机上验证。系统可能阻止打开。请核实来源并参阅 [Apple 安全说明](https://support.apple.com/zh-cn/102445)。部分 Mac 系统保留原箭头，伙伴仍可跟随。
@@ -86,11 +93,11 @@ npm run build
 npm test
 ~~~
 
-- `site/dist/` 保存可编辑的 HTML、CSS、JavaScript、WebAssembly、六个模型、字体、图片、字体许可和已发布的两个应用安装包。
+- `site/dist/` 保存可编辑的 HTML、CSS、JavaScript、WebAssembly、十二个网页模型、字体、图片、字体许可、已签名的伙伴资源和各平台的安装包。
 - `web/` 保存引擎入口、资源生成和检查脚本。`npm run build` 从网页目录复制公开资源，按桌面端文件清单生成源码 ZIP，校验应用包及链接，并在根目录 `dist/` 输出静态站点。该目录会在每次构建时重建，请只在源目录编辑。
 - 在 Git 工作目录内，打包脚本只收录清单内已被 Git 跟踪的文件。添加图片、模型或源码时，先用 `git add` 将需要发布的文件纳入版本管理。仓库的 `.gitattributes` 单独控制 GitHub 下载 ZIP 的范围。
-- `dist/download/SHA256SUMS.txt` 列出 Windows、Mac 和桌面源码三个 ZIP 的 SHA-256。可在 PowerShell 用 `Get-FileHash .\dist\download\*.zip` 核对。在 macOS 上进入 `dist/download` 后运行 `shasum -a 256 -c SHA256SUMS.txt`。
-- `npm test` 重新构建网站，检查六只伙伴的显示和交互，包含 36 组绕圈测试。浏览器需支持 WebAssembly 和 DecompressionStream。
+- `dist/download/SHA256SUMS.txt` 列出 Windows、Mac、伙伴离线包和桌面源码四个 ZIP 的 SHA-256。可在 PowerShell 用 `Get-FileHash .\dist\download\*.zip` 核对。在 macOS 上进入 `dist/download` 后运行 `shasum -a 256 -c SHA256SUMS.txt`。
+- `npm test` 重新构建网站，检查十二只伙伴的显示和交互，包含 72 组绕圈测试。浏览器需支持 WebAssembly 和 DecompressionStream。
 - Cloudflare Pages 项目 `poketrail` 连接此 GitHub 仓库，生产分支为 `main`，根目录为仓库根目录，构建命令为 `npm run build`，输出目录为 `dist`。使用构建环境自带的 Python 3。向生产分支推送后，构建成功的版本会发布到 [poketrail.pages.dev](https://poketrail.pages.dev/)。网站不依赖运行时密钥。
 - **更新应用包** 时请先重建对应平台的应用并完成下方的打包步骤，再将新版安装包、校验值、说明和代码一并提交。Pages 不会运行桌面编译器，也不会替换证书或完成公证。
 
@@ -101,12 +108,12 @@ npm run build
 python web/offline.py dist out
 ~~~
 
-将输出的 HTML 和三个 ZIP 放在同一目录，或直接解压整站包打开 index.html。页面已内嵌引擎、字体与模型。外部支持文档需要联网。
+解压整站包后直接打开 index.html。请保留同目录的四个 ZIP 和 history 文件夹，方便离线下载应用、伙伴资源、桌面源码和往期版本。页面已内嵌引擎、字体与模型。外部支持文档需要联网。
 
 ### 重建资源与完整安装包
 
 1. Windows 程序使用 Visual Studio 2022 C++ 与 Windows SDK，运行 engine/build.cmd。engine/pack.cmd 会把 .pet 转成包含骨骼、动画和纹理的 .ptm 并更新校验表。源码已附 .ptm，仅在重做模型时运行。
-2. Windows 上用 Zig 0.14.1、Node.js 22.2 或更新版本运行 web/build.ps1。脚本编译 wasm32-wasi reactor，生成缩略图，测试六只伙伴的跟随动作、滚轮、抓握、显示边界、等待形变及转晕动作。可用 -Zig 指定 zig.exe 的完整路径。
+2. Windows 上用 Zig 0.14.1、Node.js 22.2 或更新版本运行 web/build.ps1。脚本编译 wasm32-wasi reactor，生成缩略图，测试十二只伙伴的跟随动作、滚轮、抓握、显示边界、等待形变及转晕动作。可用 -Zig 指定 zig.exe 的完整路径。
 3. 在 Mac 上安装 Xcode 命令行工具和 Python 3，使用 sh mac/build-mac.sh 构建通用 App。脚本调用当前系统的 AppKit、CoreGraphics、Security 和 ServiceManagement SDK。正式发行还需要自己的 Developer ID、签名及公证。
 4. 在 Windows 上交叉编译 Mac 版本，可用 mac/build-cross.ps1。依赖 Zig 0.14.1、Python 3 和 apple-codesign 0.29.0。可用 -Zig 和 -Signer 指定绝对路径。mac/imports.py 只为交叉链接生成所用公共系统接口的符号表。mac/validate.py 对交叉构建进行两架构、系统版本、签名页、资源和模型检查。此验证不涵盖真机启动、系统授权、实际登录及后台光标效果。
 5. 当 release 中同时存在 PokeTrail.exe 和 PokeTrail.app 时，运行下列命令。发版时同步更新 package.json 与锁文件、engine/version.hpp、平台版本资源、安装包文件名、site/dist/index.html 和 docs。网站构建会核对两个应用包的版本号和校验值，再生成禁用缓存的 /version.txt。请将上版下载地址加入 web/publish.py 的重定向列表，保留老用户的书签。
@@ -128,13 +135,15 @@ python web/offline.py dist out
 - Windows 在同目录准备替换文件和备份，完成交接后正常退出、还原系统指针。新版初始化失败时尝试换回备份。Mac 先验证压缩包、应用标识、版本及签名，再在同一文件系统交换整个应用包。不能写入时不会请求管理员权限。遇到系统阻止启动时请保留安全设置并查看安装指南。
 - `source\update_check.cmd` 用测试副本检查替换、恢复、取消、文件校验及启用状态，不会操作真实桌面指针。完整仓库中应先生成当前发行包与签名，脚本还会检查两个包的摘要和签名清单每个字节的篡改与截断。
 
-### 2.3.7 回归检查
+### 3.0.0 回归检查
+
+运行 `source\panel_check.cmd` 可在隔离桌面验证「−」和任务栏的最小化与还原、关闭至托盘、托盘菜单、资源管理器重启以及退出时的清理。此测试使用真实的应用面板，并模拟托盘和指针后台，不会接管鼠标。
 
 用 `cards` 检查滑过相邻预览卡片、窄缝和圆角时的显示连续性。`interframe` 在 30 至 240 Hz 下比较系统光标移动和伙伴下一帧步伐之间的偏差。`taskbar` 和 `hoverdpi` 分别验证预览进出时的交接、箭头与手形切换，以及不同缩放下光标的尺寸和点击位置。
 
 `menu` 测试在隐藏的模拟窗口中切换箭头、手形和应用自绘光标，检查两次绘制之间是否出现空档，并回放临时回中、掉帧、锁定与恢复。`planes` 检查系统缩放、光标图像和遮挡切换。`continuity` 检查按键识别、拖动、收步、喷火和转晕恢复。模拟测试不能代替具体游戏或显卡上的实测。
 
-在 Windows 项目根目录运行以下命令。parking 检查不同尺寸、刷新率和多屏边界下六只伙伴的停靠位置。updates 检查按钮反馈、提示超时及版本比较。release 覆盖 3、4、5 圈随机阈值、停顿和反向、旋转与倒地的衔接、伙伴间距、全屏编辑中临时隐藏指针、切换窗口与锁定鼠标、Mac 光标采样和版本比较。waiting 验证等待圆环的形变、空心中心、伙伴的张望、两种加载光标的切换与回退。morph 逐帧比较指针区域以外的像素。thumbnail 使用整屏预览窗口和托盘面板检查命中判断，覆盖圆角、卡片间隙、仅轮廓重叠等 18 个位置。在 60、75、90、120、143、144、165、180、240 Hz 下模拟时间波动和 42 毫秒的慢帧，分别用 100%、125%、150%、175%、200% 缩放逐像素比对六只伙伴、圆点及点击位置。另检查预览退出、系统拒绝切换和暂停时的恢复。explorer 检查应用控件、模拟资源管理器列表和分隔线、间距拖动、任务栏边界、坐标缺失与快速扫过文字。flicker 覆盖托盘录屏切换、提示框重复进出、旧偏好迁移、自动透明开关、打盹、文字切换、托盘弹窗与图标切换。resize 检查实际绘制的颜色与过渡，recovery 验证十种系统光标的恢复，测试使用私有光标。正式站发布后再运行 feed 核对线上版本号。
+在 Windows 项目根目录运行以下命令。parking 检查不同尺寸、刷新率和多屏边界下六只伙伴的停靠位置。updates 检查按钮反馈、提示超时及版本比较。release 覆盖 3、4、5 圈随机阈值、停顿和反向、旋转与倒地的衔接、伙伴间距、全屏编辑中临时隐藏指针、切换窗口与锁定鼠标、Mac 光标采样和版本比较。waiting 验证等待圆环的形变、空心中心、伙伴的张望、两种加载光标的切换与回退。morph 逐帧比较指针区域以外的像素。thumbnail 使用整屏预览窗口和托盘面板检查命中判断，覆盖圆角、卡片间隙、仅轮廓重叠等 18 个位置。在 60、75、90、120、143、144、165、180、240 Hz 下模拟时间波动和 42 毫秒的慢帧，分别用 100%、125%、150%、175%、200% 缩放逐像素比对六只伙伴、圆点及点击位置。另检查预览退出、系统拒绝切换和暂停时的恢复。explorer 检查应用控件、模拟资源管理器列表和分隔线、间距拖动、任务栏边界、坐标缺失与快速扫过文字。stream 读取测试浮层的 Windows 捕获标志，检查临时允许串流、切换伙伴、暂停、恢复及重启后的默认值。flicker 覆盖托盘录屏切换、提示框重复进出、旧偏好迁移、自动透明开关、打盹、文字切换、托盘弹窗与图标切换。resize 检查实际绘制的颜色与过渡，recovery 验证十种系统光标的恢复，测试使用私有光标。正式站发布后再运行 feed 核对线上版本号。
 
 ~~~powershell
 .\engine\build.cmd test
@@ -151,6 +160,7 @@ Push-Location engine
 ..\bin\test.exe updates
 ..\bin\test.exe waiting
 ..\bin\test.exe flicker
+..\bin\test.exe stream
 ..\bin\test.exe explorer
 ..\bin\test.exe thumbnail
 ..\bin\test.exe morph
@@ -243,8 +253,8 @@ foreach ($test in 'recovery','shell','sides','sparks','latch','boundary','held',
 .\check_login.cmd
 ..\source\switch_check.cmd
 ..\source\startup_check.cmd (Resolve-Path -LiteralPath ..\release\PokeTrail.exe).Path
-python encode.py ..\checks\PokeTrail-2.3.7.mp4 feature
-python encode.py ..\checks\PokeTrail-2.3.7.gif focus
+python encode.py ..\checks\PokeTrail-3.0.0.mp4 feature
+python encode.py ..\checks\PokeTrail-3.0.0.gif focus
 python encode.py ..\checks\PokeTrail-tumble.gif tumble
 python encode.py ..\checks\PokeTrail.gif
 python encode.py ..\checks\PokeTrail.mp4

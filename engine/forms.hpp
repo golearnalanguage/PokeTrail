@@ -1,7 +1,7 @@
 #pragma once
 #include "rig.hpp"
 namespace trail {
-// Pose authoring for the six supplied rigs. Corrections are expressed in
+// Pose authoring for the supplied rigs. Corrections are expressed in
 // model coordinates, then baked to joint-local quaternions once at startup.
 // This keeps the parent-child chain intact during a partial tuck or a kick.
 struct PoseEditor {
@@ -273,10 +273,304 @@ struct PoseEditor {
   bend(20,15);bend(23,15);
  }
 };
+// Joint coordinates refer to the supplied rigs, in metres, +Z up.
+// The approach, close, recovery and rollover each keep the same skeleton.
+struct CompanionPosture:PoseEditor {
+ using PoseEditor::PoseEditor;
+ void take(int key,float phase,float weight=1){
+  m.sample(q,key,phase,weight);solve();
+ }
+ void hold(float close){
+  switch(m.id){
+   case Piplup:{
+    // Lean over the toes and open the flippers for balance.
+    bend(3,16+9*close);bend(4,5+4*close);bend(5,5+4*close);
+    bend(14,6-6*close);
+    for(int i:{15,18}){
+     float s=i==15?1.f:-1.f;
+     lead(i,i+1,{s*.077f,.016f,.183f});
+     lead(i+1,i+2,{s*.148f,.047f,.169f});
+    }
+    break;
+   }
+   case Eevee:{
+    // Play bow. Reach with the front paws without lifting either heel.
+    bend(3,13+7*close);bend(4,9+5*close);
+    bend(5,4);bend(6,10-4*close);
+    for(int i:{41,45}){
+     float s=i==41?1.f:-1.f;
+     reachPair(i,{.037f*s,-.111f-.021f*close,.022f},{.33f*s,1,0});
+     bend(i+2,-15);
+    }
+    bend(8,-18,-9);bend(10,-16,9);
+    bend(49,16);bend(50,9);bend(17,12-10*close);
+    break;
+   }
+   case Jirachi:{
+    take(461,.37f,.61f);bend(3,6);bend(5,4+3*close);
+    for(int i:{39,45}){
+     float s=i==39?1.f:-1.f;
+     reachPair(i,{s*(.046f-.03f*close),-.098f,.034f},{s,0,-.38f});
+    }
+    for(int i:{50,56}){bend(i,17);bend(i+1,11);}
+    break;
+   }
+   case Emolga:{
+    // Each hand brings the connected edge of the membrane with it.
+    take(461,.41f,.72f);bend(3,12);bend(4,6);bend(6,2+5*close);
+    for(int i:{12,21}){
+     float s=i==12?1.f:-1.f;
+     reachPair(i,{s*(.054f-.028f*close),-.137f,.064f},{s,.13f,.23f});
+    }
+    bend(7,-13);bend(9,-18);bend(43,8);
+    break;
+   }
+   case Snivy:
+    take(461,.36f,.45f);bend(3,4);bend(4,-3);bend(5,6);
+    bend(6,7+6*close);bend(21,-23);bend(24,-23);
+    bend(58,11);bend(59,5);break;
+   case Rowlet:
+    // The round body tilts over two planted feet. The owl can still
+    // track the marker with its face as the wings open behind it.
+    bend(3,7+5*close);bend(4,18+12*close);bend(19,10-8*close);
+    for(int i:{26,32}){
+     float s=i==26?1.f:-1.f;
+     bend(i,-17,-s*(10+8*close),s*15);
+     bend(i+1,-25,-s*14);
+    }
+    break;
+  }
+ }
+ // Build samples of a supported sit in the bind frame, in metres. The
+ // front pads stay put while the hips tip back and each hind foot tucks
+ // in turn. The reverse arc unfolds the legs before the next step.
+ void sit(float t){
+  const Vec origin=pivot(2);
+  const Vec paw[]={pivot(43),pivot(47),pivot(55),pivot(59)};
+  const Quat sole[]={r[43],r[47],r[55],r[59]};
+  const Quat tail=r[49];
+  float bow=sin(pi*t);
+  place(2,mix(origin,{0,.016f,.0785f},t)+Vec{0,-.004f*bow,-.005f*bow});
+  bend(2,-45*t);bend(3,-3*t);bend(4,6*t);
+  bend(5,18*t+7*bow);bend(6,15*t+3*bow);
+  bend(48,-9*t);
+  for(int k=0;k<2;k++){
+   float s=k?-1.f:1.f;
+   int arm=41+4*k;
+   reachPair(arm,paw[k],{.25f*s,1,0});
+   rotate(arm+2,sole[k]*inverse(r[arm+2]));
+   int leg=52+4*k;
+   float step=smooth(.085f+.19f*k,.608f+.19f*k,t);
+   Vec foot=mix(paw[2+k],{s*.056f,.011f,k?.0195f:.022f},step);
+   foot.z+=.009f*sin(pi*step);
+   Vec hock=pivot(leg+2)-pivot(leg+3);
+   Vec aim=mix(Vec{0,k?.59f:.36f,1},Vec{-s*.42f,.94f,.16f},t).unit();
+   Vec ankle=foot+aim*hock.len();
+   reachPair(leg,ankle,{.91f*s,-1,-.34f});
+   lead(leg+2,leg+3,foot);
+   rotate(leg+3,sole[2+k]*inverse(r[leg+3]));
+   bend(leg+3,0,0,s*19*t);
+  }
+  // Counter-rotate the tail so it sweeps out beside the hip.
+  rotate(49,tail*inverse(r[49]));bend(49,13*t+14*bow,0,-26*t);
+  bend(50,-9*t,0,-27*t);bend(51,-5*t);
+ }
+ // Meet just in front of the chest, palms facing in. Leave enough
+ // space for the chin and the two hanging points of the headdress.
+ void wish(){
+  for(int j:{39,45}){
+   float s=j==39?1.f:-1.f;
+   reachPair(j,{s*.012f,-.043f,.071f},{.68f*s,0,-1});
+   pointTip(j+2,{s*.001f,-.052f,.085f});
+  }
+ }
+ void pointTip(int joint,Vec tip){
+  Vec local{};float distance=0;
+  for(const auto& v:m.vertices){
+   if(v.bone[0]!=joint)continue;
+   Vec p=m.bones[joint].inv.point(v.pos);
+   if(p.len()>distance){local=p;distance=p.len();}
+  }
+  if(distance>.00001f)point(joint,w[joint].normal(local),tip-pivot(joint));
+ }
+ void tuck(){
+  switch(m.id){
+   case Piplup:{
+    // Nod over the bib while keeping both eyes clear. Fold the flippers,
+    // bring the webbed feet up and sweep the tail back over the rump.
+    bend(3,3);bend(4,-5);bend(5,24);
+    place(5,{0,-.003f,.127f});
+    for(int j:{15,18}){
+     float s=j==15?1.f:-1.f;
+     lead(j,j+1,{s*.088f,-.015f,.119f});
+     lead(j+1,j+2,{s*.087f,-.045f,.086f});
+     pointTip(j+2,{s*.023f,-.104f,.089f});
+    }
+    for(int j:{32,37}){
+     float s=j==32?1.f:-1.f;
+     reachPair(j,{s*.046f,-.062f,.04f},{s*.25f,.14f,-1});
+     lead(j+2,j+3,{s*.048f,-.106f,.075f});
+    }
+    lead(23,24,{0,.037f,.142f});lead(24,25,{0,.060f,.188f});
+    pointTip(25,{0,.028f,.240f});
+    return;
+   }
+   case Eevee:{
+    // Round the spine with the neck relaxed. Paws curl under
+    // the chest and the tail tip follows the backs of the ears.
+    bend(3,-11);bend(4,16);bend(5,10);bend(6,11);
+    place(6,{0,-.05f,.154f});
+    for(int j:{8,10}){
+     float s=j==8?1.f:-1.f;
+     lead(j,j+1,{s*.074f,-.054f,.23f});
+     pointTip(j+1,{s*.067f,.025f,.245f});
+    }
+    for(int j:{41,45}){
+     float s=j==41?1.f:-1.f;
+     reachPair(j,{s*.043f,-.074f,.054f},{s*.23f,1,.05f});
+     bend(j+2,-26);
+    }
+    bend(48,-24);
+    for(int j:{52,56}){
+     float s=j==52?1.f:-1.f;
+     reachPair(j,{s*.049f,.023f,.041f},{s*.17f,-1,.43f});
+     lead(j+2,j+3,{s*.045f,-.031f,.022f});
+    }
+    lead(49,50,{0,.035f,.18f});
+    lead(50,51,{0,-.012f,.235f});
+    pointTip(51,{0,-.078f,.254f});
+    return;
+   }
+   case Jirachi:
+    take(461,.42f,.77f);bend(3,5);bend(5,-9);
+    for(int j:{50,56}){bend(j,19);bend(j+1,10);bend(j+2,11);}
+    return;
+   case Emolga:
+    take(100,.26f);bend(5,9);bend(7,-20);bend(9,-20);return;
+   case Snivy:
+    // Tail winds in from the leaf inward. Keep the leaf broad.
+    take(461,.39f,.29f);
+    bend(3,6);bend(4,8);bend(5,3);bend(6,-12);
+    lead(58,59,{.025f,.143f,.092f});
+    lead(59,60,{.108f,.147f,.11f});
+    lead(60,61,{.21f,.085f,.162f});bend(61,4,-32,-73);
+    return;
+   case Rowlet:
+    // Fan out both wings to balance an upright spin, talons tucked.
+    bend(4,-5);bend(39,24);bend(48,24);
+    bend(41,-28);bend(50,-28);
+    bend(26,2,-15);bend(27,-12,-69);
+    bend(32,2, 15);bend(33,-12, 69);
+    return;
+  }
+ }
+ void fallen(int side){
+  float s=float(side);
+  auto bendPair=[&](int a,int b,float first,float second,float out){
+   bend(a,s>0?first:second,out);bend(b,s>0?second:first,-out);
+  };
+  switch(m.id){
+   case Piplup:
+    bend(3,8,-4*s);bend(5,-9,4*s,11*s);bend(14,7);
+    bendPair(15,18,-28,15,16);bendPair(32,37,-18,-54,7);break;
+   case Eevee:
+    bend(3,5,7*s);bend(6,-8,-6*s,10*s);
+    bendPair(8,10,-39,-13,-10);bendPair(41,45,-52,-26,6);
+    bendPair(52,56,21,12,-5);bend(49,-18,-7*s,-26*s);bend(50,-15);break;
+   case Jirachi:
+    bend(3,11,4*s);bend(5,9,0,15*s);bendPair(39,45,-27,-55,6);
+    for(int j:{50,56}){bend(j,-23,0,17*s);bend(j+1,-14,0,8*s);}
+    break;
+   case Emolga:
+    bend(3,11);bend(6,-16,7*s,12*s);bendPair(7,9,-27,-5,-16);
+    bendPair(12,21,-32,13,9);bendPair(30,36,-23,-45,8);
+    bend(42,-15,0,-32*s);bend(43,-17);break;
+   case Snivy:
+    bend(3,12,0,7*s);bend(4,11,-8*s);bend(6,-13,9*s,14*s);
+    bendPair(21,24,-24,-42,11);bendPair(52,55,-37,-11,8);
+    bend(58,-8,0,-15*s);bend(59,-12,0,-12*s);bend(60,-18);break;
+   case Rowlet:
+    bend(4,-4,-8*s,24*s);bend(19,10);
+    bendPair(26,32,18,-12,-12);bendPair(39,48,-56,-23,7);break;
+  }
+  closed();
+ }
+ void brace(int side){
+  // Start the recovery with a push from the near limb.
+  float s=float(side);
+  switch(m.id){
+   case Piplup:bend(3,21,-6*s);bend(5,-13);bend(side>0?15:18,-38);break;
+   case Eevee:bend(3,17,-8*s);bend(6,-22);bend(41,-21);bend(45,-19);break;
+   case Jirachi:bend(3,15);bend(5,-12);bend(side>0?39:45,-47);break;
+   case Emolga:bend(3,26,-8*s);bend(6,-17);bend(12,-27);bend(21,-28);break;
+   case Snivy:bend(3,22,5*s);bend(4,9);bend(6,-19);bend(59,13);break;
+   case Rowlet:bend(4,19,6*s,-19*s);bend(26,5,-23);bend(32,5,23);break;
+  }
+ }
+};
 struct Forms{
+ // Only the active companion owns these extra keys. They are rebuilt
+ // with the other authored poses on a species or resource change.
+ vector<Pose> quiet;
+ void sit(Pose& q,float depth,float tail,int count)const{
+  // Clamp the supports at both ends of the cubic. Ease into the
+  // planted pose from any phase of the live standing/breathing loop.
+  int last=int(quiet.size())-1;
+  float u=(last+2)*depth-1,whole=floor(u),f=u-whole;
+  float a=1-f,w[]={a*a*a/6,(4-6*f*f+3*f*f*f)/6,(1+3*f+3*f*f-3*f*f*f)/6,f*f*f/6};
+  auto key=[&](int d)->const Pose&{return quiet[clamp(int(whole)+d,0,last)];};
+  auto& k0=key(-1);auto& k1=key(0);auto& k2=key(1);auto& k3=key(2);
+  // Keep the live tail in model space as the pelvis tilts. Mixing its
+  // old local rotation directly with a folded hip makes the tip dive
+  // first and whip upward just before the standing loop takes over.
+  Quat swing=q[2].rot*q[48].rot*q[49].rot;
+  float blend=smooth(0,.28f,depth);
+  for(int j=0;j<count;j++){
+   float weight=j>=49&&j<=51?tail:blend;
+   if(j==49)q[49].rot=PoseEditor::inverse(q[2].rot*q[48].rot)*swing;
+   q[j]=mix(q[j],periodic(k0[j],k1[j],k2[j],k3[j],w),weight);
+  }
+ }
  Pose ball{},kick[2]{},grasp[3]{},rest[2]{},rise[2]{},midStride{};
+ // Keep each clip's forward lean and trailing pose. Damp only the
+ // oscillation around that pose, independently of live steering.
+ void addFlightMeans(const Rig& m){
+  for(int code:{30,100}){
+   Pose mean{};
+   for(int k=0;k<16;k++)m.sample(mean,code,k/16.f,1.f/(k+1));
+   quiet.push_back(mean);
+  }
+ }
  void build(int id){
   const auto& m=model(id);
+  if(optional(id)){
+   for(int j=0;j<2;j++){
+    int side=j==0?-1:1;
+    CompanionPosture reach(m);reach.hold(float(j));grasp[j]=reach.q;
+    CompanionPosture restPose(m);restPose.fallen(side);rest[j]=restPose.q;
+    CompanionPosture recovery(m);recovery.brace(side);rise[j]=recovery.q;
+   }
+   if(id==Eevee){
+    constexpr int steps=10;
+    quiet.resize(steps+1);
+    m.sample(quiet[0],0,0);
+    for(int k=1;k<=steps;k++){
+     CompanionPosture seat(m);seat.sit(float(k)/steps);quiet[k]=seat.q;
+    }
+   }else if(id==Jirachi){
+    CompanionPosture prayer(m);prayer.wish();quiet.push_back(prayer.q);
+    // A relaxed reference for the ribbon chains, shared by the live
+    // view and the portrait. Build it once with the active model.
+    Pose calm;
+    for(int k=0;k<16;k++)m.sample(calm,0,k/16.f,1.f/(k+1));
+    quiet.push_back(calm);
+    addFlightMeans(m);
+   }else if(id==Emolga){
+    for(int k=0;k<16;k++)m.sample(midStride,30,k/16.f,1.f/(k+1));
+   }
+   CompanionPosture roll(m);roll.tuck();ball=roll.q;
+   return;
+  }
   if(id!=Karp)for(int k=0;k<2;k++){
    PoseEditor p(m);p.flop(id,k?1:-1);rest[k]=p.q;
    PoseEditor a(m);a.rise(id,k?1:-1);rise[k]=a.q;
@@ -292,7 +586,10 @@ struct Forms{
     for(int i=0;i<2;i++){PoseEditor a(m);a.grasp(float(i));grasp[i]=a.q;}
     PoseEditor high(m);high.grasp(1,true);grasp[2]=high.q;
    }
-   if(id==Mew)b.mew();
+   if(id==Mew){
+    b.mew();
+    addFlightMeans(m);
+   }
    ball=b.q;
    if(id==Mew)for(int j=0;j<2;j++){
     PoseEditor k(m);k.kick(j?1:-1);kick[j]=k.q;
@@ -302,18 +599,16 @@ struct Forms{
  }
 };
 inline const Forms& forms(int id){
+ // A single cached pose set per renderer. It never owns the rig.
 #ifdef TRAIL_PORTABLE
- // The web and Mac both load a single species on demand.
- static array<std::unique_ptr<Forms>,Count> one;
- auto& shape=one[id];
- if(!shape){shape=std::make_unique<Forms>();shape->build(id);}
- return *shape;
+ static
 #else
- static const auto poses=[](){
-  array<Forms,Count> q{};for(int k=0;k<Count;k++)q[k].build(k);return q;
- }();
- return poses[id];
+ static thread_local
 #endif
+ struct Cache {int id=-1;uint32_t revision=0;Forms value; } cache;
+ auto rev=model(id).revision;
+ if(cache.id!=id||cache.revision!=rev){cache.value=Forms{};cache.value.build(id);cache.id=id;cache.revision=rev;}
+ return cache.value;
 }
 inline void powerStride(int id,Pose& p,float effort){
  if(effort<.0001f||id>Ember)return;

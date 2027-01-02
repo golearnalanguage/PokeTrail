@@ -245,7 +245,7 @@ struct Dizzy {
     if(turns.add(dot,dt,diff.len(),p.yaw.v,size)){
      const auto& a=turns.arc;
      laps=turns.target;
-     constexpr float turnOver[]={.054f,.636f,.15f,.102f,.195f,.817f};
+     constexpr float turnOver[]={.054f,.636f,.15f,.102f,.195f,.817f,.096f,.228f,-.07f,.142f,.126f,.341f};
      side=signf(a.laps);heading=-side*(.19f+turnOver[id]);
      // Choose a forward landing bearing for this rig. No last-frame
      // turn back towards the camera when the feet lose their grip.
@@ -404,9 +404,9 @@ struct Dizzy {
    d.slap=mix(d.slap,.79f*sin(age*27.f)*(1-.955f*down),h);
    d.fin+=.83f*load-.43f*hit+.27f*rebound;
   }else{
-   constexpr float towardBack[]={.647f,.878f,.205f,.658f,.652f};
-   constexpr float angle[]={1.715f,2.063f,1.385f,1.793f,1.746f};
-   constexpr float height[]={.344f,.385f,.428f,.361f,.319f};
+   constexpr float towardBack[]={.647f,.878f,.205f,.658f,.652f,0,.64f,.156f,.9994f,.487f,.257f,.78f};
+   constexpr float angle[]={1.715f,2.063f,1.385f,1.793f,1.746f,0,1.749f,1.412f,1.82f,1.657f,1.513f,1.87f};
+   constexpr float height[]={.344f,.385f,.428f,.361f,.319f,0,.371f,.443f,.565f,.394f,.456f,.43f};
    float x=towardBack[id];
    v.axle={-x,side*sqrt(1-x*x),0};
    v.fall=angle[id]*landed+.103f*load+.071f*hit-
@@ -440,7 +440,13 @@ struct Dizzy {
     d.lift[0]+=.087f*at(age,1.891f,.113f)*h;
     d.paddle=after*.221f*sin(25*age);
     v.fall+=.036f*after*sin(19*age);
-   }else if(id==Pika||id==Bulb||id==Mew){
+   }else if(id==Eevee){
+    // The lower ear carries weight. Let the free ear respond once,
+    // with the tip following the base rather than vibrating in place.
+    int upper=side>0;
+    d.flick[upper]+=.093f*down*at(age,.858f,.121f);
+    d.after[upper]+=.074f*down*(at(age,.909f,.131f)-.32f*at(age,1.047f,.109f));
+   }else if(id==Pika||id==Bulb||id==Mew||id==Emolga){
     d.flick[side<0]+=.158f*after*sin(26*age);
     d.after[side<0]+=.138f*after*sin(26*age-1.1f);
    }else if(id==Ember)d.curl[3]+=.136f*after*sin(19*age);
@@ -455,11 +461,11 @@ struct Dizzy {
   offset=contactY.x;
   // Maintain a consistent floor through impact. A small amount of
   // soft tissue compression absorbs the last bit of downward momentum.
-  constexpr float baseline[]={.138f,.151f,.159f,.147f,.188f,.056f};
-  constexpr float shift[]={.136f,.105f,.147f,.132f,.126f,.043f};
+  constexpr float baseline[]={.138f,.151f,.159f,.147f,.188f,.056f,.135f,.152f,.156f,.132f,.138f,.138f};
+  constexpr float shift[]={.136f,.105f,.147f,.132f,.126f,.043f,.145f,.131f,.094f,.134f,.142f,.095f};
   float dx=side*(shift[id]*landed+.026f*load+.016f*hit-.014f*brace);
   float dy=baseline[id]+offset+.016f*hit-.012f*rebound+.003f*settle;
-  if(id==Mew)dy-=.168f*(1-landed);
+  if(hovering(id))dy-=.168f*(1-landed);
   if(id==Karp)dy-=.053f*at(age,.342f,.095f);
   anchor=mix(anchor,spot+V{dx,dy}*size,h);
  }
@@ -481,6 +487,30 @@ struct Dizzy {
    p=p-camera.center;
    float z=camera.up.dot(p);
    low=min(low,z);contactPoints.push_back({camera.x.dot(p),camera.back.dot(p),z});
+  }
+  if(id==Eevee){
+   // Hinge the ear at its skull attachment, retaining both skins and
+   // the dark rim. Flattening every vertex against the floor put the
+   // two surfaces at the same depth and made the tip flicker.
+   int lower=side<0,root=8+2*lower;
+   Vec base=bones[root].point(Rig::earPivot(lower));
+   float clearance=camera.up.dot(base-camera.center)-low;
+   float bend=0;
+   for(int i:m.contacts[lower]){
+    const auto& a=m.vertices[i];
+    Vec r{};
+    for(int k=0;k<4&&a.w[k];++k)r+=bones[a.bone[k]].point(a.pos)*a.w[k];
+    r=r-base;
+    // Height under rotation about -side Y is fixed + u*cos + v*sin.
+    float fixed=clearance+camera.up.y*r.y;
+    float u=camera.up.x*r.x+camera.up.z*r.z;
+    float v=side*(camera.up.z*r.x-camera.up.x*r.z);
+    if(u+fixed>.002f||v<=.001f)continue;
+    float length=sqrt(u*u+v*v);
+    float stop=clamp((.002f-fixed)/length,-1.f,1.f);
+    bend=max(bend,asin(stop)-atan2(u,v));
+   }
+   d.earSupport[lower]=-side*min(1.08f,bend)*smooth(.1f,.84f,h);
   }
   float mass=0,sx=0,sy=0,xx=0;
   for(auto p:contactPoints){

@@ -79,26 +79,42 @@ struct Pursuit {
  // turn is interruptible; it never owns or filters the pointer itself.
  static constexpr float pause=.685f;
  V origin,stance,landing;
- float settleHeight=0;
+ float departureLift=0,arrivalLift=0;
+ float elevation()const{return restLift.x-height.x+.086f*(1-cam);}
+ static float stepDelay(float tightness){
+  return .825f*(1.73f/mix(19.f,57.f,tightness))-.010f;
+ }
+ float stepLift(float u)const{return mix(departureLift,arrivalLift,walkTime(u,.135f));}
  int parkSteps=2;
  float attention=0,parkTime=0,parkDuration=1,fromYaw=0,arc=0,stepAmount=0,plant=0;
  bool movingHome=false;
  static V fore(float a,int id){
-  constexpr float reach[]={.252f,.271f,.260f,.232f,.293f,.315f};
+  constexpr float reach[]={.252f,.271f,.260f,.232f,.293f,.315f,.24f,.281f,.235f,.236f,.262f,.223f};
   return {sin(a)*reach[id],cos(a)*reach[id]*.58f};
  }
- void stepAside(int id,V mouse,V dest,float size){
+ void stepAside(int id,V mouse,V dest,float size,float lift){
   movingHome=true;origin=mouse;stance=(guide-mouse)/size;parkTime=0;
   fromYaw=yaw.a;arc=Heading::distance(fromYaw,restYaw,-sin(fromYaw));
-  float distance=(dest-guide).len()/size;
+  // The extra height of the upper corner is part of the return walk.
+  // Count it in the stride length even if we stopped on the correct side.
+  departureLift=elevation();arrivalLift=lift+.086f;
+  V ascent{0,(arrivalLift-departureLift)*(1-ease(gripFloor))};
+  V walkDelta=(dest-guide)/size-ascent;
+  float distance=walkDelta.len();
   stepAmount=sat(max(distance*1.18f,abs(arc)/2.25f));
-  landing=(dest-mouse)/size;settleHeight=height.x;
-  parkDuration=.445f+.352f*stepAmount+(id==Bulb?.032f:0)*stepAmount+.045f*sat((abs(arc)-1.75f)/pi);
+  landing=(dest-mouse)/size;
+  parkDuration=.445f+.352f*stepAmount+(onFourFeet(id)?.032f:0)*stepAmount+.045f*sat((abs(arc)-1.75f)/pi);
   // A wide diagonal return needs more footfalls, especially for small
   // pets. Extend the walk without stretching either leg past its reach.
   float extra=clamp(distance-1.08f,0.f,2.35f);
   parkDuration+=.405f*extra;
-  parkSteps=2+int((id==Bulb?4.6f:3.5f)*stepAmount+extra*3.08f);
+  // A small flyer returning on the same side may climb almost
+  // vertically. Leave room for its own upstroke on top of that path.
+  if(hovering(id))parkDuration=max(parkDuration,min(1.75f,.76f*abs(walkDelta.y)));
+  // Allow time to step uphill even at zero extra spacing. At larger
+  // spacing the longer stride above already pays for part of the rise.
+  if(stepsOnGround(id))parkDuration+=.174f*smooth(.055f,.305f,abs(ascent.y))/(1+.41f*extra);
+  parkSteps=2+int((onFourFeet(id)?4.6f:3.5f)*stepAmount+extra*3.08f);
   if(gripFloor>.99f){
    int climb=min(2,int(1.68f*abs(landing.y-stance.y)));
    parkSteps+=climb;parkDuration+=.072f*climb;
@@ -107,8 +123,7 @@ struct Pursuit {
  // Integrate a cosine acceleration ramp into a constant walking speed.
  // Keeping this space curve separate from time lets both the stance foot
  // and the body sample the same trajectory at their own contact times.
- static float walkTime(float u){
-  constexpr float b=.225f;
+ static float walkTime(float u,float b=.225f){
   bool rampOut=u>.5f;
   float x=sat(rampOut?1-u:u);
   float s=(x<b?.5f*(x-b/pi*sin(pi*x/b)):x-b*.5f)/(1-b);
@@ -128,24 +143,24 @@ struct Pursuit {
  bool chasing=false,marching=false;
  static float face(V v){return atan2(v.x,v.y);}
  static float rise(int id){
-  constexpr float value[]={.283f,.276f,.225f,.282f,.181f,.306f};
+  constexpr float value[]={.283f,.276f,.225f,.282f,.181f,.306f,.276f,.255f,.218f,.26f,.247f,.25f};
   return value[id];
  }
  // Project the resting body above the marker without shifting the ground
  // used to steer, measure speed, plant the feet or line up a held cursor.
  static float parkingLift(int id,V side){
-  constexpr float lift[]={.220f,.228f,.242f,.228f,.250f,.174f};
+  constexpr float lift[]={.220f,.228f,.242f,.228f,.250f,.174f,.211f,.216f,.222f,.224f,.221f,.224f};
   return side.y<0?lift[id]:0.f;
  }
  static V home(int id,V side){
-  constexpr float x[]={.50f,.535f,.577f,.508f,.50f,.576f};
+  constexpr float x[]={.50f,.535f,.577f,.508f,.50f,.576f,.5f,.571f,.571f,.51f,.574f,.515f};
   return {x[id]*side.x,side.y<0?-(rise(id)+.086f+parkingLift(id,side)):.485f};
  }
  // The distance slider measures the extra length of the resting ray,
  // not its X component. Include Mew's neutral hover, not its idle bob.
  static V restingRay(int id,V side){
   V d=home(id,side);
-  if(id==Mew)d.y-=.041f;
+  if(hovering(id))d.y-=.041f;
   return d.unit();
  }
  static float idleFacing(int id,V side){
@@ -182,11 +197,14 @@ struct Pursuit {
   // Growing spacing can flip the parking side near the top edge.
   // Change the ground origin and its projection together, including
   // both planned footprints. Never feed this rebase into the spring.
-  if(gripFloor==1&&!drag&&dp.len2()<.0001f){
-   float next=rise(id)+.086f+parkingLift(id,side);
+  bool resume=(id==Piplup||id==Rowlet)&&!movingHome&&(drag||dp.len2()>.0001f);
+  if(gripFloor==1&&(resume||(!drag&&dp.len2()<.0001f))){
+   // Resuming a stroke uses the chase camera, not the higher parking
+   // projection. Carry the planted position across in the same frame.
+   float next=rise(id)+(resume?elevation():.086f+parkingLift(id,side));
    float dy=next-plantLift;plantLift=next;
    guide.y+=dy*size;feet.y+=dy*size;
-   if(movingHome){stance.y+=dy;landing.y+=dy;}
+   if(movingHome){stance.y+=dy;landing.y+=dy;arrivalLift+=dy;}
   }
   const V initial=feet;
   int parts=max(1,int(ceil(dt*240.f)));
@@ -238,12 +256,21 @@ struct Pursuit {
    attention=max(attention,smooth(.13f,.94f,focus));
    restSide.to(side.y>0?.485f+rise(id)+.086f:0.f,19.f,.96f,h);
    plantedAfterGrip=max(0.f,plantedAfterGrip-h);
-   if(plantedAfterGrip<=0)restLift.to(drag?0.f:parkingLift(id,side)*(1-focus),11.f,1.f,h);
+   // Losing speed should not raise a stationary pet. Retain its approach
+   // height through the braking pair and the look back at the pointer.
+   // If interrupted mid-walk the next chase starts at that exact height.
+   // Ignore duplicate reports on a fast display and rounded integer
+   // coordinates on a slow stroke. Attention survives such pauses.
+   float braking=!drag&&attention>.014f?smooth(.020f,.055f,stillAge):0;
+   if(plantedAfterGrip<=0&&!movingHome){
+    float seek=drag?0:parkingLift(id,side)*(1-max(focus,attention));
+    restLift.to(mix(seek,restLift.x,braking),mix(11.f,44.f,braking),1.f,h);
+   }
    // Move the actual support point for the extra diagonal distance.
    // Both the gait and the banking springs now see the whole journey.
    V destination=mouse+V{rest.x,restSide.x}*size+parking*space;
    if(!movingHome&&!drag&&stillAge>=pause&&attention>.014f)
-    stepAside(id,mouse,destination,size);
+    stepAside(id,mouse,destination,size,parkingLift(id,side));
    if(movingHome){
     // A released grip can still be restoring the final few pixels of
     // spacing as the first paw lifts. Update the landing, not the root.
@@ -256,6 +283,36 @@ struct Pursuit {
    float observe=movingHome?0.f:attention;
    // A soft reach constraint carries the contact point along a stroke.
    // Its direction is the actual ray to the pointer, even on a reversal.
+   // A flyer can start gliding while the marker is still inside its
+   // reach. Let a small part of the hand's travel carry the support,
+   // then ease into pursuit on the far side. A tight orbit still turns
+   // about the same centre; presses and dizzy recovery have their own path.
+   if((hovering(id)||id==Emolga)&&!drag&&!movingHome&&!carried&&plantedAfterGrip<=0&&
+      sleepy==0&&searching==0&&distance>.0001f){
+    float drift=smooth(.03f,.235f,span)*smooth(.11f,.83f,activity);
+    // A small arc around the face asks for a turn, not a translation.
+    // Follow the part of the travel sustained along the same heading.
+    float aligned=smooth(.951f,.999f,evidence.unit().dot(moveVelocity.unit()));
+    drift*=aligned+(1-aligned)*smooth(.59f,1.52f,span);
+    float along=(mouse-guide).dot(moveVelocity.unit())/size;
+    float room=smooth(.0f,.52f,extra);
+    float launch=.19f+.047f*room;
+    float steady=.012f+.306f*room;
+    float advance=mix(launch,steady,smooth(-.08f,.49f+extra,along));
+    drift*=mix(smooth(1.14f,2.16f,activity),1.f,room);
+    guide+=step*(advance*drift);
+   }
+   // From a far upper-right perch the marker may travel several
+   // body lengths before the lead tightens. Let the owl step down
+   // onto a straight walking line as it goes, not all at once when
+   // the user starts dragging. No vertical correction on small orbits.
+   if(id==Rowlet&&space>0&&!drag&&!movingHome&&plantedAfterGrip<=0&&
+      searching<=0&&sleepy<=0&&!carried){
+    float align=smooth(.25f,.95f,extra)*smooth(.98f,.999f,abs(evidence.unit().x));
+    float walk=smooth(.126f,.40f,span)*focus*(1-smooth(2.15f,4.8f,activity));
+    float advance=abs(step.x)/size;
+    guide.y+=(mouse.y-guide.y)*(1-exp(-.76f*align*walk*advance));
+   }
    V pull=mouse-guide;
    float gap=pull.len(),norm=gap/size;
    float vertical=gap>.01f?smooth(.30f,.91f,-pull.y/gap):0;
@@ -293,7 +350,9 @@ struct Pursuit {
     guide+=(destination-guide)*(1-exp(-h*17.5f*softReturn*(1-observe)));
    }
    V start=feet,speedBefore{spring.x.v,spring.y.v};
-   lag=spring.sample(guide-last,h,tightness,size);
+   // Keep the planted walk on its authored timing. During a grip,
+   // the same spacing that retracts the resting ray eases the lag out.
+   lag=spring.sample(guide-last,h,tightness,size,movingHome?0.f:space);
    feet=guide+lag;
    bool riding=carried&&!drag&&!movingHome&&sleepy<=0&&stillAge<.040f;
    if(riding)ride(start,mouse,step,h,size,space,speedBefore);
@@ -348,6 +407,13 @@ struct Pursuit {
    // character back to its resting angle when the hand slows to a walk.
    float lead=mix(.065f,.041f,rapid)*smooth(.052f,.191f,length)*(1-.78f*advance);
    goal+=lead*angular*smooth(.15f,1.1f,activity);
+   if(drag&&(id==Piplup||id==Rowlet)){
+    // A straight stroke across the feet changes the bearing by almost
+    // pi in one report. Steer via the front, so a left/right reversal
+    // doesn't become a reach over the shoulder. Leave curved turns free.
+    float across=smooth(.39f,.91f,-sin(yaw.a)*sin(goal))*smooth(.72f,.97f,abs(tangent.x));
+    goal=mix(goal,.84f*sin(goal),across);
+   }
    float toRest=Heading::distance(yaw.a,restYaw,pref);
    float toGoal=Heading::distance(yaw.a,goal,abs(yaw.v)>1.f?yaw.v:pref);
    float target=yaw.a+mix(toRest,toGoal,intent);
@@ -365,7 +431,7 @@ struct Pursuit {
     target=yaw.a+mix(Heading::distance(yaw.a,target,pref),bearing,sleepy);
     rapid*=1-sleepy;
    }
-   constexpr float pace[]={12.9f,12.4f,11.9f,12.6f,12.2f,12.0f};
+   constexpr float pace[]={12.9f,12.4f,11.9f,12.6f,12.2f,12.0f,12.5f,13.2f,12.6f,12.85f,12.68f,12.42f};
    float drive=smooth(.71f,2.31f,abs(wrap(target-yaw.a)));
    turnForce.to(drive*max(travelling,focus),32.f,.90f,h);
    float urge=sat(turnForce.x)*(1-rapid);
@@ -387,15 +453,26 @@ struct Pursuit {
    bank.to(angularVelocity,21.f,.82f,h);lean=bank.x;
    float regard=movingHome?attention*(1-ease(progress())):observe;
    if(plantedAfterGrip>0)continue;
-   camera.to(max(focus,max(regard*.74f,travelling*.76f)),18.f,.94f,h);
+   float tracking=movingHome?1-smooth(.32f,.90f,progress()):1.f;
+   camera.to(max(focus,max(regard,travelling*.76f*tracking)),18.f,.94f,h);
    cam=sat(camera.x);
-   float low=max(0.f,rise(id)+(id==Mew?.084f:0)-.58f*length);
-   height.to(movingHome?settleHeight*(1-walkTime(progress())):low*max(focus,regard*.81f),13.f,1.f,h);
+   if(movingHome){
+    // Zoom and the close-range correction used to finish separately
+    // from the walk. Project both on the same footing as the steps.
+    float phase=(parkTime-stepDelay(tightness))/parkDuration;
+    float prev=restLift.x;
+    height.to(0,13.f,1.f,h);
+    restLift.x=stepLift(phase)+height.x-.086f*(1-cam);
+    restLift.v=(restLift.x-prev)/h;
+   }else{
+    float low=max(0.f,rise(id)+(hovering(id)?.084f:0)-.58f*length);
+    height.to(mix(low*max(focus,regard*.81f),height.x,braking),mix(13.f,44.f,braking),1.f,h);
+   }
   }
   worldVelocity=(feet-initial)/dt;
   chasing=focus>.13f;
   marching=!chasing&&steps>.23f;
-  float lift=rise(id)-height.x+.086f*(1-cam)+restLift.x;
+  float lift=rise(id)+elevation();
   shift=(feet-p)/size-V{0,mix(lift,plantLift,ease(gripFloor))};
  }
 };

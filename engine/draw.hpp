@@ -1,5 +1,6 @@
 #pragma once
 #include "motion.hpp"
+#include "idle_accents.hpp"
 namespace trail {
 inline void puff(Paint& g,const Mark& mark,int id,C accent){
  float t=sat(mark.age/.35f),u=out3(t),size=mark.scale;
@@ -14,21 +15,25 @@ inline void puff(Paint& g,const Mark& mark,int id,C accent){
   float angle=-1.24f+j*tau/n+(.1f+.24f*id)+.22f*t;
   V x=dir(angle),y=x.perp(),c=origin+x*r+V{0,(6*t-4)*t},l=x*(3.9f*s),d=y*(1.76f*s);
   auto dot=[&](V p,float b,C ink){g.dot(p,b+.79f,White,alpha*.94f);g.dot(p,b,ink,alpha);};
-  if(id==Pika){
+  if(id==Pika||id==Emolga){
    V b=c-l-d*.55f,e=c+l+d*.5f;
    g.path({b,c-d*.65f,c+d*.6f,e},White,alpha,3*s);
    g.path({b,c-d*.65f,c+d*.6f,e},accent,alpha,1.75f*s);
-  }else if(id==Turtle){
+  }else if(id==Turtle||id==Piplup){
    float w=(j==1?1.42f:2.38f)*s;
    dot(c,w,accent);g.dot(c-V{.5f,.66f},w*.38f,White,alpha*.94f);
-  }else if(id==Bulb){
+  }else if(id==Bulb||id==Snivy||id==Rowlet){
    V a=c-l*.78f,b=c+l;
    g.path({a,c-d,b,c+d},White,alpha,1.68f*s,true);
-   g.poly({a,c-d,b,c+d},0x35c286,alpha);
+   g.poly({a,c-d,b,c+d},id==Bulb?0x35c286:accent,alpha);
    g.line(a,c,0x147a57,alpha,.7f);
   }else if(id==Ember){
    dot(c,2.05f*s,accent);g.poly({c-d,c+d,c+l*1.24f},accent,alpha);g.dot(c,1.04f*s,0xffcf46,alpha);
-  }else if(id==Mew){
+  }else if(id==Eevee){
+   // A tiny paw-print instead of a full-screen particle effect.
+   dot(c-l*.23f,1.78f*s,accent);
+   for(int i=-1;i<=1;++i)dot(c+l*(.52f-.19f*abs(i))+d*(.89f*i),.70f*s,accent);
+  }else if(id==Mew||id==Jirachi){
    g.star(c,5.2f*s,White,alpha,.31f+1.2f*t,.8f,.31f);
    g.star(c,4.33f*s,accent,alpha,.31f+1.2f*t,.8f,.27f);
   }else{
@@ -105,7 +110,7 @@ inline void Pet::paint(Paint& g,bool hardware,int slot){
  // cursor is the top layer; pushing the body off its pixels breaks a pivot.
  float scale=g.scale;
  auto fit=[&](V p){
-  R q=body.outlineBox;
+  R q=body.fitBox;
   float xa=screen.left-q.left,xb=screen.right-q.right;
   float ya=screen.top-q.top,yb=screen.bottom-q.bottom;
   if(xb>xa)p.x=clamp(p.x,xa,xb);
@@ -113,6 +118,7 @@ inline void Pet::paint(Paint& g,bool hardware,int slot){
   return anchor+V{round((p.x-anchor.x)*scale),round((p.y-anchor.y)*scale)}/scale;
  };
  placed=fit(anchor);
+ if(optional(id))visibleCorrection=placed-anchor;
  if(view.shadow>.0001f){
   V at=placed+view.shade*drawSize();
   float s=drawSize();
@@ -134,18 +140,21 @@ inline void Pet::paint(Paint& g,bool hardware,int slot){
    g.ellipse(floor,span*k,.058f*k*size,0x291820,.043f*(1-.4f*roll-.53f*hop)*(1-dizzy.hold));
   }
  }
+ idleAccents(g,body,view,placed,drawSize(),id,false);
  body.draw(g,placed,slot);
+ idleAccents(g,body,view,placed,drawSize(),id,true);
  if(view.dazed>.001f&&id!=Karp){
   auto& eye=body.eye;V axis=(eye[1]-eye[0]).unit();
   float span=(eye[1]-eye[0]).len();
   float len=min(span*.335f,drawSize()*.066f);
   float stroke=clamp(drawSize()*.021f,1.06f,3.1f);
   for(int j=0;j<2;j++){
-   constexpr float inset[]={.089f,.182f,.103f,.115f,.161f};
+   constexpr float inset[]={.089f,.182f,.103f,.115f,.161f,0,.164f,.118f,.135f,.058f,.118f,.158f};
    V p=placed+mix(eye[j],eye[1-j],inset[id]),f=axis*(j?-len:len),h=f.perp()*.49f;
    // The folded faces are foreshortened. Inset both marks toward
    // the cheek so the far eyelid stays inside the white contour.
-   constexpr V insetFace[]={{.002f,.003f},{.026f,.015f},{.017f,-.033f},{.006f,.039f},{.019f,.011f}};
+   constexpr V insetFace[]={{.002f,.003f},{.026f,.015f},{.017f,-.033f},{.006f,.039f},{.019f,.011f},{},
+    {.009f,.007f},{.005f,.018f},{.005f,.009f},{0,.008f},{.018f,.013f},{.008f,.016f}};
    p+=V{dizzy.side*insetFace[id].x,insetFace[id].y}*drawSize();
    V a=p-f*.44f-h,b=p+f*.48f,c=p-f*.44f+h;
    g.line(a,b,0x321f33,view.dazed,stroke,true);
@@ -160,7 +169,17 @@ inline void Pet::paint(Paint& g,bool hardware,int slot){
     FireBreath::puff(g,lip,body.muzzleAxis,body.muzzleFacing,drawSize(),anim.age,
                      (1-hang)*(1-wheel.fold())*(1-dizzy.hold));
   }
-  if(view.charge>.001f)cheekArcs(g,body,view,placed,drawSize());
+  if(view.charge>.001f)cheekArcs(g,body,view,placed,drawSize()*(id==Emolga?.81f:1.f));
+  if(id==Jirachi&&hang>.019f){
+   // A quick glint between both hands. Keep the hotspot clear.
+   for(int j=0;j<2;++j){
+    float u=cycle(.98f*held+.52f*j);
+    float a=hang*(1-wheel.fold())*sq(sin(pi*u));
+    float size=clamp(drawSize()*.061f,2.9f,6.3f);
+    V pos=tip+V{j?1.f:-1.f,-.14f-u}*(6.f+size*.95f);
+    g.star(pos,size+1.f,White,a,u);g.star(pos,size,0xfab631,a,u);
+   }
+  }
   for(auto& fx:sparks)puff(g,fx,id,themes[id].accent);
   if(anim.type==Act::Dizzy){
    float f=anim.phase();
@@ -175,7 +194,7 @@ inline void Pet::paint(Paint& g,bool hardware,int slot){
     float a=-dizzy.side*dizzy.age*6.65f+tau*j/3;
     float head=id==Karp?side.x*-.08f:.5f*(body.eye[0].x+body.eye[1].x)/drawSize();
     float left=head*view.dazed;
-    constexpr float clearance[]={.421f,.505f,.467f,.411f,.362f};
+    constexpr float clearance[]={.421f,.505f,.467f,.411f,.362f,0,.368f,.483f,.371f,.464f,.417f,.34f};
     float face=id==Karp?-.561f:.5f*(body.eye[0].y+body.eye[1].y)/drawSize()-clearance[id];
         if(id==Bulb||id==Karp)face=body.outlineBox.top/drawSize()-.115f;
     float h=mix(-.56f,face,dizzy.down);

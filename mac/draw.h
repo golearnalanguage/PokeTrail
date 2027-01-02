@@ -97,11 +97,32 @@ static NSString* species(int i){
  case Bulb:return @"妙蛙种子";
  case Ember:return @"小火龙";
  case Mew:return @"梦幻";
+ case Piplup:return @"波加曼";
+ case Eevee:return @"伊布";
+ case Jirachi:return @"基拉祈";
+ case Emolga:return @"电飞鼠";
+ case Snivy:return @"藤藤蛇";
+ case Rowlet:return @"木木枭";
  default:return @"鲤鱼王";
  }
 }
 static NSImage* portrait(int i,double size){
- NSImage* im=[[NSImage alloc]initWithContentsOfFile:resource([NSString stringWithFormat:@"mini%d.png",i])];
+ NSImage* im=nil;
+ if(valid(i)){
+  // Build menu and panel artwork from the resident rigs, including Retina.
+  Pose pose;const auto& m=model(i);m.sample(pose,0,.15f);
+  if(i==Pika||i==Turtle)m.sample(pose,550,i==Pika?.65f:.42f,.8f,3);
+  View v;v.pitch=i==Mew?.02f:.094f;
+  const float yaw[]={28,28,31,32,18,51};
+  v.yaw=-yaw[i]*rad;v.rim=2.85f;
+  if(i==Karp){fishView(v);v.yaw=-1.11f;}
+  Body body;body.render(i,pose,v,110);
+  Paint canvas;canvas.begin();body.draw(canvas,{0,0});
+  auto image=picture(canvas);
+  if(!image)return nil;
+  im=[[NSImage alloc]initWithCGImage:image size:NSMakeSize(canvas.w,canvas.h)];
+  CGImageRelease(image);
+ }else im=[[NSImage alloc]initWithContentsOfFile:resource([NSString stringWithFormat:@"mini%d.png",i])];
  auto dim=[im size];double k=size/std::max(1.,std::max(dim.width,dim.height));
  [im setSize:NSMakeSize(dim.width*k,dim.height*k)];return im;
 }

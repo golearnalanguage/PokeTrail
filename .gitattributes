@@ -6,6 +6,7 @@
 *.woff2 binary
 *.wasm binary
 *.zip binary
+*.ptp binary
 *.bin binary
 *.pet binary
 *.ptm binary

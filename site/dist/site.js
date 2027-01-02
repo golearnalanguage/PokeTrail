@@ -7,23 +7,31 @@
  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  const coarse=matchMedia('(hover: none)').matches;
  const flags={paused:reduced,inside:false,hidden:false,heroVisible:true,pilotVisible:false,drag:false};
- const names=['皮卡丘','杰尼龟','妙蛙种子','小火龙','梦幻','鲤鱼王'];
+ const names=['皮卡丘','杰尼龟','妙蛙种子','小火龙','梦幻','鲤鱼王','波加曼','伊布','基拉祈','电飞鼠','藤藤蛇','木木枭'];
  const descriptions=[
   '按住左键，红脸颊上会闪出细小的黄色闪电。滚动时它会团成一颗小球。',
   '按住时它会伸出前爪。轻轻滚动滚轮，它就边转边缩进龟壳。',
   '按住左键，两条藤鞭会从背上的种子两侧伸出。拖一拖，看它怎么转身。',
   '长按时用小爪子抓住圆点，滚动时尾巴会和身体一起蜷成球。',
   '它会飘着跟随鼠标。单击踢一下，双击连踢两下，滚动时蜷起来翻转。',
-  '它侧躺着拍打尾巴，一蹦一跳地跟着你。滚动一下，看看咸鱼翻身。'
+  '它侧躺着拍打尾巴，一蹦一跳地跟着你。滚动一下，看看咸鱼翻身。',
+  '波加曼晃着小翅膀追赶圆点。拨动滚轮，它会把小嘴藏起来，滚成一团。',
+  '停一会儿，伊布会坐下或挠挠小爪子。再移动鼠标，它就起身追上来了。',
+  '滚动时，基拉祈的星形脑袋会发光。停下来等它合掌，看看有没有流星划过。',
+  '慢一点，电飞鼠会迈步跟着走。快速移动鼠标，看它助跑起跳，展开飞膜滑翔。',
+  '单击挥出一条藤鞭，双击左右连击。试试右键，两条藤鞭会同时出击。',
+  '滚动鼠标，木木枭会展开翅膀原地旋转。停下来时，留意它的小脑袋。'
  ];
- const hints=['长按试试',coarse?'点我试试':'滚动试试','长按试试','长按试试','点我两下','戳戳我'];
+ const hints=['长按试试',coarse?'点我试试':'滚动试试','长按试试','长按试试','点我两下','戳戳我','滚动试试','摸摸我','许个愿','摸摸我','点我两下','转一圈'];
  const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
  const px=x=>x+'px', clock=()=>performance.now();
  const mouse={x:0,y:0,link:0,pin:0,arrived:false,first:true,down:0,changed:0};
  const art=i=>window.PT_ART?window.PT_ART[i]:'art/pose'+i+'.png';
- let active=0,option='win',runtime,film,wasm,enabled=false,demo=null,worker,ctx,heroDraw;
+ let active=7,option='win',runtime,film,wasm,enabled=false,demo=null,worker,ctx,heroDraw;
  let heroReady=false,framePending=false,previousHero=0,tap=0,held=false,wheelImpulse=0;
- const loaded=new Set(),sent=new Set(),buffered=new Set();
+ const loaded=new Set();
+ const pages=all('.pet-window .pets'),dots=all('.pet-dots i');
+ let group=1;
  const poster=$('.poster'),hero=$('#hero-canvas');
  const current=$('#selection');
  let toastId=0;
@@ -62,6 +70,15 @@
  };
  // Exclude the open panel from the centered hero row. Reserve its space below instead.
  const past=$('.history'),pastPanel=$('.history-panel');
+ const guidePack=$('#offline');
+ function showPack(){
+   guidePack.open=true;
+   requestAnimationFrame(()=>guidePack.scrollIntoView({behavior:reduced?'instant':'smooth',block:'start'}));
+ }
+ $('.offline-link').onclick=()=>{guidePack.open=true;if(location.hash==='#offline')showPack()};
+ if(location.hash==='#offline')showPack();
+ window.addEventListener('hashchange',()=>{if(location.hash==='#offline')showPack()});
+ $('.pack-zip').onclick=()=>notify('解压后，把 CompanionStore 放到主程序旁边，再重新打开应用。');
  if(past&&pastPanel&&'ResizeObserver' in window){
    const heroRow=past.closest('.hero');
    const reserve=()=>heroRow.style.setProperty('--history-height',px(past.open?pastPanel.offsetHeight:0));
@@ -106,7 +123,6 @@
    if(!on){hide();wheelImpulse=0;}
  }
  $('#pause').onclick=()=>{flags.paused=!flags.paused;power()};
- power();
  size.oninput=distance.oninput=()=>{
    $('#size-out').value=size.value+' px';
    $('#distance-out').value='+'+distance.value+' px';
@@ -152,10 +168,10 @@
      worker.onmessage=async ({data:m})=>{
        if(m.type==='ready'){worker.ready=true;await pushHero(active)}
        else if(m.type==='installed'){
-         buffered.add(m.i);if(m.i===active)heroReady=true;
+         if(m.i===active&&m.seq===choice)heroReady=true;
        }else if(m.type==='done'){
          framePending=false;
-         if(m.i===active){
+         if(m.i===active&&m.seq===choice){
            ctx.clearRect(0,0,hero.width,hero.height);ctx.drawImage(m.frame,0,0);
            stage.classList.add('rendered');
          }
@@ -166,39 +182,102 @@
    }catch{plainHero()}
  }
  async function pushHero(i){
-   if(!loaded.has(i))return;
-   if(!worker||buffered.has(i)){if(i===active)heroReady=true;return}
-   if(!worker.ready||sent.has(i))return;
-   sent.add(i);
+   if(i!==active||!loaded.has(i))return;
+   if(!worker){heroReady=true;return}
+   if(!worker.ready)return;
    const bytes=(await TrailKit.model(i)).slice();
-   if(worker)worker.postMessage({type:'install',i,bytes},[bytes.buffer]);
+   if(worker&&i===active)worker.postMessage({type:'install',seq:choice,i,bytes},[bytes.buffer]);
  }
  async function prepare(i){
    const bytes=await TrailKit.model(i);
-   if(!runtime)return;
-   runtime.install(i,bytes);loaded.add(i);await pushHero(i);
-   if(i!==active)return;
-   enabled=true;mouse.first=true;previousHero=0;
+   if(!runtime||i!==active)return;
+   runtime.install(i,bytes);loaded.clear();loaded.add(i);
    if(film)film.install(i,bytes);
+   TrailKit.keep(i);
+   enabled=true;mouse.first=true;previousHero=0;
+   await pushHero(i);
  }
- let choice=0,loadingSince=-1;
+ // Browsing a page must not fetch a rig or replace the active partner.
+ // Both six-card rows share a single track, including reversals mid-slide.
+ const strip=$('#pet-pages');
+ let slide=null,queued=0;
+ function expose(page){
+   group=page;
+   pages.forEach((row,n)=>{row.inert=n!==page;dots[n].classList.toggle('here',n===page)});
+   $('#roster-status').textContent=pages[page].getAttribute('aria-label');
+ }
+ function finishSlide(){
+   const old=slide;slide=null;
+   if(old)for(const motion of old.moves)motion.cancel();
+   pages.forEach((row,n)=>{row.hidden=n!==group});
+   if(queued){const step=queued;queued=0;turnPage(step)}
+ }
+ function showGroup(page,step=page>group?1:-1){
+   queued=0;
+   if(page===group)return;
+   if(slide){
+     if(page===slide.from){
+       slide.from=group;slide.step=-slide.step;
+       expose(page);slide.moves.forEach(m=>m.reverse());return;
+     }
+     finishSlide();
+   }
+   const old=pages[group],next=pages[page],from=group;
+   next.hidden=false;expose(page);
+   if(reduced||!next.animate){finishSlide();return}
+   const travel=(row,l,r)=>row.animate([{transform:'translateX('+l+'%)'},{transform:'translateX('+r+'%)'}],
+       {duration:234,easing:'cubic-bezier(.333,0,.667,1)',fill:'both'});
+   const moves=[travel(old,0,-step*102),travel(next,step*102,0)];
+   slide={from,step,moves};
+   moves[1].onfinish=()=>{if(slide?.moves===moves)finishSlide()};
+ }
+ function turnPage(step){
+   if(slide&&step===slide.step){queued=step;return}
+   if(queued){queued=0;return}
+   showGroup((group+step+pages.length)%pages.length,step);
+ }
+ for(const button of all('[data-turn]')){
+   button.onclick=()=>turnPage(+button.dataset.turn);
+   button.onkeydown=e=>{
+     if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
+     e.preventDefault();turnPage(e.key==='ArrowLeft'?-1:1);
+   };
+ }
+ let swipe;
+ strip.addEventListener('pointerdown',e=>{
+   if(e.pointerType==='touch'&&e.isPrimary)swipe={id:e.pointerId,x:e.clientX,y:e.clientY};
+ });
+ strip.addEventListener('pointercancel',()=>{swipe=null});
+ strip.addEventListener('pointerup',e=>{
+   if(swipe?.id!==e.pointerId)return;
+   const dx=e.clientX-swipe.x,dy=e.clientY-swipe.y;swipe=null;
+   if(Math.abs(dx)>Math.max(34,1.45*Math.abs(dy))){
+     turnPage(dx>0?-1:1);
+     const block=ev=>{ev.preventDefault();ev.stopPropagation()};
+     strip.addEventListener('click',block,{capture:true,once:true});
+     setTimeout(()=>strip.removeEventListener('click',block,true),240);
+   }
+ });
+ let requestId=0,choice=0,loadingSince=-1;
  function pick(i,prepared=false){
-   if(i<0||i>=6)return;
-   const token=++choice;
+   if(!Number.isInteger(i)||i<0||i>=names.length)return;
+   const token=++requestId;
    loadingSince=-1;
-   if(active===i&&enabled){tap=1;return}
+   if(active===i&&enabled){TrailKit.keep(i);tap=1;if(!heroReady)pushHero(i);return}
    // Keep the current partner responsive while fetching the next one.
    // A cache hit doesn't interrupt its animation or show a busy flash.
    if(enabled&&!prepared&&!loaded.has(i)&&!failed){
      loadingSince=clock();
      TrailKit.model(i).then(()=>{
-       if(token===choice)pick(i,true);
+       if(token===requestId)pick(i,true);
      }).catch(()=>{
-       if(token!==choice)return;
+       if(token!==requestId)return;
        loadingSince=-1;notify('模型加载未完成，点击头像可以重试。');
      });
      return;
    }
+
+   ++choice;
    const arrived=mouse.arrived;
    hide();mouse.arrived=arrived;active=i;enabled=false;heroReady=false;held=false;tap=wheelImpulse=0;
    stage.classList.remove('rendered','enter');
@@ -217,8 +296,6 @@
  }
  all('.pet').forEach(p=>{
    const i=Number(p.dataset.choice);p.onclick=()=>pick(i);
-   const warm=()=>{if(!failed){TrailKit.model(i).catch(()=>{});const img=new Image();img.src=art(i)}};
-   p.addEventListener('pointerenter',warm,{once:true});p.addEventListener('focus',warm,{once:true});
  });
  stage.onpointerdown=e=>{if(e.button===0){tap=1;held=true}};
  stage.onkeydown=e=>{
@@ -230,9 +307,10 @@
  window.addEventListener('keydown',e=>{
    if(/INPUT|TEXTAREA/.test(e.target.tagName)||e.metaKey||e.altKey||e.ctrlKey||modalOpen())return;
    const focused=e.target.closest('.pet');
-   let step=/^[1-6]$/.test(e.key)?Number(e.key)-1:-1;
+   let step=/^[1-6]$/.test(e.key)?group*6+Number(e.key)-1:-1;
    if(focused&&['ArrowLeft','ArrowRight'].includes(e.key)){
-     step=(Number(focused.dataset.choice)+(e.key==='ArrowLeft'?5:1))%6;
+     step=(Number(focused.dataset.choice)+(e.key==='ArrowLeft'?names.length-1:1))%names.length;
+     showGroup(Math.floor(step/6),e.key==='ArrowLeft'?-1:1);
    }
    if(step>=0){
      e.preventDefault();pick(step);
@@ -254,7 +332,7 @@
    if(gap<(worker?32:58)||((reduced||flags.paused)&&!held&&!tap&&!wheelImpulse&&stage.classList.contains('rendered')))return;
    const r=stage.getBoundingClientRect(),dx=(mouse.x-r.left-r.width/2)/r.width,dy=(mouse.y-r.top-r.height/2)/r.height;
    const w=mouse.arrived&&!flags.paused?Math.exp(-Math.max(0,t-mouse.changed-1900)/700):0;
-   const m={type:'paint',i:active,x:clamp(dx,-1,1)*w,y:clamp(dy,-1,1)*w,dt:previousHero?Math.min(gap*.001,.09):.01,flags:tap|(held?2:0)|wheelImpulse};
+   const m={type:'paint',seq:choice,i:active,x:clamp(dx,-1,1)*w,y:clamp(dy,-1,1)*w,dt:previousHero?Math.min(gap*.001,.09):.01,flags:tap|(held?2:0)|wheelImpulse};
    previousHero=t;tap=wheelImpulse=0;
    if(worker){framePending=true;worker.postMessage(m)}
    else if(heroDraw){heroDraw(m);stage.classList.add('rendered')}
@@ -293,6 +371,7 @@
    body.classList.remove('live');mouse.first=true;
    mouse.down=0;mouse.arrived=false;hasPointer=false;held=false;inPlay=false;
  }
+ power();
  function aim(e){
    if(modalOpen())return;
    if(e.pointerType==='touch')return;

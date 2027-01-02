@@ -3,8 +3,8 @@
 #include "assets.hpp"
 #include "../engine/draw.hpp"
 namespace trail {
-inline bool readModel(int i,const BYTE* data,unsigned n){
- if(!valid(i)||!data||n!=assetChecks[i][0])return false;
+inline bool validModelBytes(const BYTE* data,unsigned n,const unsigned* spec){
+ if(!data||n!=spec[0])return false;
  // Reject stale/corrupt model caches before touching any rig offsets.
  static const auto table=[]{
   array<unsigned,256> t{};
@@ -17,7 +17,10 @@ inline bool readModel(int i,const BYTE* data,unsigned n){
  }();
  unsigned hash=~0u;
  for(unsigned j=0;j<n;j++)hash=(hash>>8)^table[(hash^data[j])&255];
- if((~hash)!=assetChecks[i][1])return false;
+ return (~hash)==spec[1];
+}
+inline bool readModel(int i,const BYTE* data,unsigned n){
+ if(!valid(i)||!validModelBytes(data,n,assetChecks[i]))return false;
  auto& m=library.rigs[i];
  if(!m.nb)m.load(i,data,n);
  return m.nb>0;

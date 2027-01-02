@@ -1,15 +1,15 @@
 <!doctype html>
-<html lang="zh-CN" data-pet="0">
+<html lang="zh-CN" data-pet="7">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#f4f4f2">
-<title>PokéTrail · 宝可梦 3D 桌面指针</title>
-<meta name="description" content="移动、点按、长按和滚动，在线体验六只宝可梦 3D 鼠标伙伴。下载 Windows 或 macOS 版，设置登录时自动启用。">
+<title>PokéTrail 3.0 · 宝可梦 3D 桌面指针</title>
+<meta name="description" content="移动、点按、长按和滚动，在线体验十二只宝可梦 3D 鼠标伙伴。下载 Windows 或 macOS 版，设置登录时自动启用。">
 <link rel="icon" href="art/poketrail.ico">
 <link rel="preload" href="fonts/display.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="art/pose0.png" as="image">
+<link rel="preload" href="art/pose7.png" as="image">
 <link rel="stylesheet" href="style.css">
 <script defer src="lib/runtime.js"></script>
 <script defer src="site.js"></script>
@@ -48,7 +48,7 @@
 </svg>
 <a class="skip" href="#download">跳到下载</a>
 <header class="top frame">
- <a class="brand" href="#home" aria-label="PokéTrail 首页"><svg aria-hidden="true" class="icon "><use href="#ball"></use></svg><span>PokéTrail</span></a>
+ <a class="brand" href="#home" aria-label="PokéTrail 首页"><svg aria-hidden="true" class="icon "><use href="#ball"></use></svg><span>PokéTrail</span><b class="version-tag">3.0</b></a>
  <nav aria-label="网站导航">
   <a class="nav-item play-nav" aria-label="互动体验" href="#play"><svg aria-hidden="true" class="icon "><use href="#mouse"></use></svg><span>互动体验</span></a>
   <a class="nav-item install-link" aria-label="安装教程" href="#guide"><svg aria-hidden="true" class="icon"><use href="#hint"></use></svg><span>安装教程</span></a>
@@ -62,24 +62,25 @@
   <div class="hero">
    <div class="pitch">
     <h1 id="headline">让<span class="marker">宝可梦<svg aria-hidden="true" viewBox="0 0 330 38" preserveAspectRatio="none"><path d="M4 18Q103 0 319 7L311 12 328 15 320 25Q152 19 7 34L12 28H2Z"/></svg></span><br>跟着你的鼠标跑<span class="period">。</span></h1>
-    <p class="lead"><span class="long-intro">把鼠标变成一只会动的 3D 伙伴。移动时它会追着你跑，<br class="wide">点击会回应，滚动会翻身，累了还会打个盹。</span><span class="short-intro">六只 3D 伙伴，随你的鼠标奔跑。<br>点一下会回应，滚一滚会翻身。</span></p>
+    <p class="lead"><span class="long-intro">伊布会坐下等你，电飞鼠会追着光标滑翔。<br class="wide">6 只内置伙伴，6 只新伙伴，喜欢谁就下载谁。</span><span class="short-intro">12 只 3D 伙伴，跟着鼠标跑。<br>6 只内置，6 只按需下载。</span></p>
     <div class="get" id="download">
-     <div class="platform"><a class="cta windows" data-os="win" href="download/PokeTrail-2.3.7-Windows.zip" download="PokeTrail-2.3.7-Windows.zip"><svg aria-hidden="true" class="icon "><use href="#win"></use></svg>下载 Windows 版</a>
-      <span>Windows 10 / 11 · x64 · v2.3.7</span>
+     <div class="platform"><a class="cta windows" data-os="win" href="download/PokeTrail-3.0.0-Windows.zip" download="PokeTrail-3.0.0-Windows.zip"><svg aria-hidden="true" class="icon "><use href="#win"></use></svg>下载 Windows 版</a>
+      <span>Windows 10 / 11 · x64 · v3.0.0</span>
      </div>
-     <div class="platform"><a class="cta mac" data-os="mac" href="download/PokeTrail-2.3.7-macOS.zip" download="PokeTrail-2.3.7-macOS.zip" aria-describedby="mac-status"><svg aria-hidden="true" class="icon "><use href="#apple"></use></svg>下载 Mac 版</a>
-      <span>macOS 13+ · 通用版 · v2.3.7</span>
+     <div class="platform"><a class="cta mac" data-os="mac" href="download/PokeTrail-3.0.0-macOS.zip" download="PokeTrail-3.0.0-macOS.zip" aria-describedby="mac-status"><svg aria-hidden="true" class="icon "><use href="#apple"></use></svg>下载 Mac 版</a>
+      <span>macOS 13+ · 通用版 · v3.0.0</span>
      </div>
     </div>
     <div class="download-foot">
-     <p class="safety" id="mac-status">Mac 测试版尚未公证，首次使用请看<a data-guide="mac" href="#guide">安装教程</a>。</p>
+     <p class="safety" id="mac-status">Mac 版未经公证 · <a data-guide="mac" href="#guide">安装教程</a></p>
+     <a class="offline-link" href="#offline"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m3 7 9-4 9 4-9 4-9-4Zm0 0v10l9 4 9-4V7m-9 4v10M7.5 5l9 4"/></svg>伙伴离线包</a>
      <details class="history">
       <summary><svg aria-hidden="true" class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5v5h5M3.5 10a9 9 0 1 1 2 8M12 7v5l3 2"/></svg>往期版本</summary>
       <div class="history-panel">
        <ul>
-        <li><div><b>v2.3.5</b><span>经典跟随 · 一键更新</span></div>
-         <a href="download/PokeTrail-2.3.5-Windows.zip" download aria-label="下载 PokéTrail 2.3.5 Windows 版"><svg aria-hidden="true" class="icon"><use href="#win"></use></svg>Windows</a>
-         <a href="download/PokeTrail-2.3.5-macOS.zip" download aria-label="下载 PokéTrail 2.3.5 Mac 版"><svg aria-hidden="true" class="icon"><use href="#apple"></use></svg>Mac</a>
+        <li><div><b>v2.3.8</b><span>经典六只 · 串流显示</span></div>
+         <a href="download/PokeTrail-2.3.8-Windows.zip" download aria-label="下载 PokéTrail 2.3.8 Windows 版"><svg aria-hidden="true" class="icon"><use href="#win"></use></svg>Windows</a>
+         <a href="download/PokeTrail-2.3.8-macOS.zip" download aria-label="下载 PokéTrail 2.3.8 Mac 版"><svg aria-hidden="true" class="icon"><use href="#apple"></use></svg>Mac</a>
         </li>
         <li><div><b>v2.2.1</b><span>文字自动透明 · 等待圆环</span></div>
          <a href="download/PokeTrail-2.2.1-Windows.zip" download aria-label="下载 PokéTrail 2.2.1 Windows 版"><svg aria-hidden="true" class="icon"><use href="#win"></use></svg>Windows</a>
@@ -103,17 +104,21 @@
       <path class="spark-mark" d="M132 95l-13-23m30 19 1-29m-33 49L88 99"/>
      </svg>
      <svg aria-hidden="true" class="icon left-star"><use href="#star"></use></svg><svg aria-hidden="true" class="icon right-star"><use href="#star"></use></svg><svg aria-hidden="true" class="icon little-star"><use href="#star"></use></svg>
-     <div class="hero-action" role="button" tabindex="0" aria-label="长按皮卡丘试试" id="hero-pet">
-      <img class="poster" src="art/pose0.png" alt="皮卡丘" width="504" height="512" draggable="false" fetchpriority="high">
+     <div class="hero-action" role="button" tabindex="0" aria-label="与伊布互动" id="hero-pet">
+      <img class="poster" src="art/pose7.png" alt="伊布" width="416" height="432" draggable="false" fetchpriority="high">
       <canvas id="hero-canvas" width="768" height="680" aria-hidden="true"></canvas>
      </div>
-     <div class="speech" aria-hidden="true"><span>长按试试</span><span class="speech-bolt">ϟ</span></div>
+     <div class="speech" aria-hidden="true"><span>摸摸我</span><span class="speech-bolt">ϟ</span></div>
     </div>
    </div>
   </div>
   <div class="roster">
-   <div class="roster-head"><h2>选一只伙伴</h2><span class="rule"></span><span class="shortcut"><kbd>1</kbd> – <kbd>6</kbd> 快速切换</span><span class="touch-switch">轻点切换</span></div>
-   <div class="pets" role="group" aria-label="切换伙伴"><button type="button" data-choice="0" class="pet" aria-label="选择皮卡丘" aria-pressed="true" style="--tone:#fff1b4;--dot:#ffda46">
+   <div class="roster-head"><h2>选一只伙伴</h2>
+    <span class="rule"></span><span class="shortcut"><kbd>1</kbd> – <kbd>6</kbd> 快速切换</span><span class="touch-switch">轻点切换</span></div>
+   <div class="pet-browser" role="group" aria-label="切换伙伴">
+    <button type="button" class="pet-turn" data-turn="-1" aria-label="上一页伙伴" aria-controls="pet-pages"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M18.5 10.6 13.1 16l5.4 5.4"/></svg></button>
+    <div class="pet-window" id="pet-pages">
+     <div class="pets" role="group" aria-label="初始伙伴，第 1 页" hidden><button type="button" data-choice="0" class="pet" aria-label="选择皮卡丘" aria-pressed="false" style="--tone:#fff1b4;--dot:#ffda46">
  <img alt="" src="art/mini0.png" draggable="false" width="80" height="80"><span class="pet-name"><b>皮卡丘</b><small>Pikachu</small></span><span class="selected"><svg aria-hidden="true" class="icon "><use href="#check"></use></svg></span>
 </button>
 <button type="button" data-choice="1" class="pet" aria-label="选择杰尼龟" aria-pressed="false" style="--tone:#d9f2ff;--dot:#60c8f6">
@@ -131,7 +136,30 @@
 <button type="button" data-choice="5" class="pet" aria-label="选择鲤鱼王" aria-pressed="false" style="--tone:#ffded9;--dot:#ff7263">
  <img alt="" src="art/mini5.png" draggable="false" width="80" height="80"><span class="pet-name"><b>鲤鱼王</b><small>Magikarp</small></span><span class="selected"><svg aria-hidden="true" class="icon "><use href="#check"></use></svg></span>
 </button></div>
-   <span id="selection" class="sr-only" role="status">当前伙伴为皮卡丘</span>
+     <div class="pets" role="group" aria-label="新伙伴，第 2 页"><button type="button" data-choice="6" class="pet" aria-label="选择波加曼" aria-pressed="false" style="--tone:#d8f2ff;--dot:#4cb9f3">
+ <img alt="" src="art/mini6.png" draggable="false" width="80" height="80"><span class="pet-name"><b>波加曼</b><small>Piplup</small></span><span class="selected"><svg aria-hidden="true" class="icon"><use href="#check"></use></svg></span>
+</button>
+<button type="button" data-choice="7" class="pet" aria-label="选择伊布" aria-pressed="true" style="--tone:#ffe9c9;--dot:#ffb754">
+ <img alt="" src="art/mini7.png" draggable="false" width="80" height="80"><span class="pet-name"><b>伊布</b><small>Eevee</small></span><span class="selected"><svg aria-hidden="true" class="icon"><use href="#check"></use></svg></span>
+</button>
+<button type="button" data-choice="8" class="pet" aria-label="选择基拉祈" aria-pressed="false" style="--tone:#fff3bb;--dot:#ffcf33">
+ <img alt="" src="art/mini8.png" draggable="false" width="80" height="80"><span class="pet-name"><b>基拉祈</b><small>Jirachi</small></span><span class="selected"><svg aria-hidden="true" class="icon"><use href="#check"></use></svg></span>
+</button>
+<button type="button" data-choice="9" class="pet" aria-label="选择电飞鼠" aria-pressed="false" style="--tone:#ffefc1;--dot:#ffbf24">
+ <img alt="" src="art/mini9.png" draggable="false" width="80" height="80"><span class="pet-name"><b>电飞鼠</b><small>Emolga</small></span><span class="selected"><svg aria-hidden="true" class="icon"><use href="#check"></use></svg></span>
+</button>
+<button type="button" data-choice="10" class="pet" aria-label="选择藤藤蛇" aria-pressed="false" style="--tone:#e4f5cc;--dot:#91d95f">
+ <img alt="" src="art/mini10.png" draggable="false" width="80" height="80"><span class="pet-name"><b>藤藤蛇</b><small>Snivy</small></span><span class="selected"><svg aria-hidden="true" class="icon"><use href="#check"></use></svg></span>
+</button>
+<button type="button" data-choice="11" class="pet" aria-label="选择木木枭" aria-pressed="false" style="--tone:#d5f7eb;--dot:#5dd9bc">
+ <img alt="" src="art/mini11.png" draggable="false" width="80" height="80"><span class="pet-name"><b>木木枭</b><small>Rowlet</small></span><span class="selected"><svg aria-hidden="true" class="icon"><use href="#check"></use></svg></span>
+</button></div>
+    </div>
+    <button type="button" class="pet-turn" data-turn="1" aria-label="下一页伙伴" aria-controls="pet-pages"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M18.5 10.6 13.1 16l5.4 5.4"/></svg></button>
+   </div>
+   <div class="pet-dots" aria-hidden="true"><i></i><i class="here"></i></div>
+   <span class="sr-only" id="roster-status" role="status"></span>
+   <span id="selection" class="sr-only" role="status">当前伙伴为伊布</span>
   </div>
  </section>
  <section id="play" class="below frame" aria-labelledby="play-title">
@@ -140,8 +168,8 @@
   </div>
   <div class="play-box">
    <div class="play-copy">
-    <h3 id="play-partner">皮卡丘</h3>
-    <p id="trait">长按左键，红脸颊上会闪出细小的黄色闪电。</p>
+    <h3 id="play-partner">伊布</h3>
+    <p id="trait">停一会儿，伊布会坐下或挠挠小爪子。再移动鼠标，它就起身追上来了。</p>
     <div class="actions" role="group" aria-label="演示操作">
      <button type="button" data-demo="move">跟随</button>
      <button type="button" data-demo="tap">点按</button>
@@ -150,11 +178,11 @@
      <button type="button" data-demo="spin">转晕</button>
     </div>
     <div class="tune"><label for="size">伙伴大小</label><input type="range" min="32" max="112" value="62" id="size"><output for="size" id="size-out">62 px</output></div>
-    <div class="tune"><label for="distance">指针间距</label><input type="range" min="0" max="35" value="0" id="distance"><output for="distance" id="distance-out">+0 px</output></div>
+    <div class="tune"><label for="distance">指针间距</label><input type="range" min="0" max="50" value="0" id="distance"><output for="distance" id="distance-out">+0 px</output></div>
    </div>
    <div class="playground" id="playground" role="group" aria-label="鼠标互动区，移动或长按拖动试试">
     <svg class="watermark" viewBox="0 0 240 240" aria-hidden="true"><g stroke="currentColor" stroke-width="14" fill="none"><circle cx="120" cy="120" r="112"/><circle cx="120" cy="120" r="42"/><path d="M7 120H78M162 120H233"/><circle fill="currentColor" stroke-width="2" cx="120" cy="120" r="24"/></g></svg>
-    <img class="placeholder" src="art/pose0.png" alt="" loading="lazy">
+    <img class="placeholder" src="art/pose7.png" alt="" loading="lazy">
     <canvas class="pilot" id="pilot" aria-hidden="true"></canvas>
     <div class="test-edge" id="edge"><input type="text" id="sample" maxlength="36" autocomplete="off" spellcheck="false" placeholder="移到文字上，试试 I 形指针" aria-label="测试文字指针"><button type="button" aria-label="左右拖动调整输入框宽度" title="左右拖动调整宽度" id="resize"><span></span></button></div>
     <span class="note" id="play-note">移入这里，或点按动作演示</span>
@@ -174,13 +202,13 @@
    <div class="instructions">
     <ol>
      <li><h3>下载并解压</h3>
-      <p><a href="download/PokeTrail-2.3.7-Windows.zip" data-os="win" download>下载 Windows 2.3.7 版 ZIP</a>（10.8 MB）。右键选「全部解压缩」，把文件夹放在「文档」等固定位置。请勿直接在压缩包中运行。</p></li>
+      <p><a href="download/PokeTrail-3.0.0-Windows.zip" data-os="win" download>下载 Windows 3.0.0 版 ZIP</a>（11.1 MB）。右键选「全部解压缩」，把文件夹放在「文档」等固定位置。请勿直接在压缩包中运行。</p></li>
      <li><h3>选好伙伴，启用桌面指针</h3>
-      <p>从托盘退出旧版，双击 <b>PokeTrail.exe</b>。选好伙伴后，取消勾选「保留系统指针」，点击右下角的「启用桌面指针」。彩色圆点就是点击位置。</p></li>
+      <p>从托盘退出旧版，双击 <b>PokeTrail.exe</b>。用列表两侧的箭头翻页，选中新伙伴，点「下载并使用」。选好后，取消勾选「保留系统指针」，点击右下角的「启用桌面指针」。彩色圆点就是点击位置。</p></li>
      <li><h3>打开「登录时自动启用」</h3>
-      <p>在设置区最右侧打开这个开关，点右上角的减号收进托盘。下次登录会在后台自动启用选好的伙伴。点关闭按钮会退出本次运行。</p></li>
+      <p>在设置区最右侧打开这个开关，下次登录会自动启用选好的伙伴。点「−」最小化到任务栏，点任务栏图标可还原或再次最小化。点「×」收进系统托盘，伙伴继续跟随。</p></li>
     </ol>
-    <p class="restore"><b>恢复原指针</b>　右击托盘图标，选择「暂停桌面指针」，或按 Ctrl + Alt + F10。要永久关闭，先关掉登录开关，再选「退出并还原指针」。</p>
+    <p class="restore"><b>暂停或退出</b>　按 Ctrl + Alt + F10 暂停或恢复。要完全退出，右击托盘里的 PokéTrail 图标，选择「退出并还原指针」。如果下次登录也不想启用，退出前先关闭登录开关。</p>
    </div>
    <figure class="guide-art">
     <button type="button" id="zoom-panel" aria-label="放大查看 Windows 面板"><img alt="Windows 版面板，登录时自动启用开关位于设定区右侧" loading="lazy" src="art/windows.png"><i></i></button>
@@ -191,10 +219,10 @@
    <div class="instructions">
     <ol>
      <li><h3>下载并放入「应用程序」</h3>
-      <p><a href="download/PokeTrail-2.3.7-macOS.zip" data-os="mac" download>下载 Mac 测试版 ZIP</a>（6.8 MB）。在「访达」双击解压，将完整的 <b>PokeTrail.app</b> 拖入「应用程序」。支持 Apple 芯片与 Intel。</p>
+      <p><a href="download/PokeTrail-3.0.0-macOS.zip" data-os="mac" download>下载 Mac 测试版 ZIP</a>（7.0 MB）。在「访达」双击解压，将完整的 <b>PokeTrail.app</b> 拖入「应用程序」。支持 Apple 芯片与 Intel。</p>
       <p class="notice">此版仅有本地签名，未经 Apple 公证和 Mac 真机验证。首次打开如受阻，请先核对文件来源，查看「系统设置 › 隐私与安全性」中的提示，并阅读<a href="https://support.apple.com/zh-cn/102445" target="_blank" rel="noopener noreferrer">Apple 安全说明</a>。</p></li>
      <li><h3>选好伙伴，启用桌面指针</h3>
-      <p>从「应用程序」打开 PokéTrail，选择伙伴，取消勾选「保留系统指针」，点击「启用桌面指针」。关闭窗口后从菜单栏的爪印管理。</p></li>
+      <p>从「应用程序」打开 PokéTrail。用列表两侧的箭头翻页，选中新伙伴，点「下载并使用」。取消勾选「保留系统指针」，点击「启用桌面指针」。关闭窗口后从菜单栏的爪印管理。</p></li>
      <li><h3>设置登录时打开</h3>
       <p>勾选「登录时自动启用」。到「系统设置 › 通用 › 登录项与扩展」确认已允许。部分系统叫「登录项」。若列表里没有它，点「＋」添加「应用程序」中的 PokeTrail.app，保留启用状态。</p></li>
     </ol>
@@ -217,14 +245,33 @@
  <section class="below frame faq" id="faq">
   <h2>常见问题</h2>
   <div class="qa">
+   <details><summary>怎么添加新伙伴？不想用了可以卸载吗？</summary><p>桌面端第一页的六只伙伴随应用安装。点击列表右侧箭头翻页，选中喜欢的伙伴，点「下载并使用」。下次可以离线使用。想换一只，直接点击另一张卡片就好。</p><p>要删除已下载的伙伴，选中它，点预览区右上角的「卸载」。资源有更新时，点「更新资源」即可，无需重新安装应用。</p></details>
+   <details id="offline"><summary>新伙伴下载失败，怎么离线安装？</summary>
+    <p>网络不稳定时，可以一次下载 6 只新伙伴。Windows 和 Mac 通用，需先安装 PokéTrail 3.0。</p>
+    <p><a class="pack-zip" href="download/PokeTrail-Companions.zip" download>下载 6 只新伙伴离线包</a> <span>ZIP · 8.2 MB</span></p>
+    <ol>
+     <li>从托盘或菜单栏完全退出 PokéTrail，解压下载的 ZIP。</li>
+     <li>把解压出的 <b>CompanionStore</b> 文件夹放在 <b>PokeTrail.exe</b> 或 <b>PokeTrail.app</b> 旁边，保留里面的文件。Mac 请放在应用外面。</li>
+     <li>重新打开应用，等待校验和导入完成。用列表两侧的箭头翻页，选择喜欢的伙伴。</li>
+    </ol>
+    <p>已安装的较新资源会保留。手动卸载过的伙伴不会自动装回，选中它再点「离线安装」即可。导入成功后可以移走资源文件夹。</p>
+    <p>如果安装目录不可写，也可以把整个文件夹放到以下位置。</p>
+    <p class="pack-paths"><b>Windows</b><code>%LOCALAPPDATA%\PokeTrail</code><b>Mac</b><code>~/Library/Application Support/PokeTrail</code></p>
+    <p>校验失败时请重新下载并完整解压。若提示无法写入，请检查剩余空间和目录权限。此包只更新伙伴资源，无法替代主程序。</p>
+   </details>
    <details><summary>怎么让伙伴转晕？</summary><p>松开鼠标按键，围着伙伴往同一方向连续快速画圈。每次会随机在第 3、4 或 5 圈触发，它会越转越晃，顺势摔个跟头。也可以在<a href="#play">试用区</a>点「转晕」预览。</p></details>
-   <details><summary>伙伴挡住了文字，怎么办？</summary><p>「自动透明」默认开启。指针移到文字上，伙伴会慢慢变淡，移开后恢复。喜欢始终看清伙伴的话，可以在应用里关掉这个开关。</p><p>还可以拖动「指针间距」，让伙伴沿右上方斜线再拉开最多 35 个逻辑像素。长按时它会靠近圆点，松开后恢复。可以先在<a href="#play">网页试用区</a>试试。</p></details>
-   <details><summary>截图会拍到伙伴吗？怎么录下指针效果？</summary><p>Windows 10 2004 及以上版本默认在支持的截图和录屏中隐藏桌面伙伴和彩色指针。想录下它们时，右键托盘图标，勾选「允许录屏显示伙伴」。取消勾选或重启应用后恢复隐藏。</p><p>Mac 可在菜单栏临时允许录屏。新版 macOS 和一些第三方工具可能仍会拍到伙伴。想确保画面干净，可以先暂停桌面指针，并在录屏工具里关闭光标录制。</p></details>
-   <details><summary>怎么一键更新？</summary><p>从 2.3.0 起，看到提醒后点一次「一键更新」，应用就会下载、校验并自动重启，保留伙伴、设置和启用状态。也可以在面板、Windows 托盘或 Mac 菜单栏点击「检查并更新」。从 2.3.1 起，若已是最新版本，按钮会提示几秒，再恢复为「检查并更新」。后台每天检查一次，只提醒，不会自行重启。</p><p>2.2.1 及更早版本需要先从本页手动升级一次。Windows 用户请在新版中重新确认登录启动开关。保留程序原名，安装位置需可写。Mac 可能需要系统确认。</p></details>
+   <details><summary>伙伴挡住了文字，怎么办？</summary><p>「自动透明」默认开启。指针移到文字上，伙伴会慢慢变淡，移开后恢复。喜欢始终看清伙伴的话，可以在应用里关掉这个开关。</p><p>还可以拖动「指针间距」，让伙伴沿右上方斜线再拉开最多 50 个逻辑像素。长按时它会靠近圆点，松开后恢复。可以先在<a href="#play">网页试用区</a>试试。</p></details>
+   <details><summary>串流到大屏只有圆点，怎么让伙伴也显示？</summary><p>右键 Windows 托盘里的 PokéTrail 图标，或打开 Mac 菜单栏的 PokéTrail 菜单，勾选「允许录屏显示伙伴（串流显示）」。在串流或录屏软件里选择整个显示器。只采集游戏或单个窗口时，伙伴可能不会出现在画面里。</p><p>勾选期间，截图也可能拍到伙伴。取消勾选或重启 PokéTrail 后恢复默认设置。</p></details>
+   <details><summary>截图会拍到伙伴吗？</summary><p>Windows 10 2004 及以上版本默认在支持的截图工具中隐藏伙伴。部分工具会单独采集系统光标，可能仍会显示圆点。新版 macOS 和一些第三方工具也可能拍到伙伴。想确保画面干净，可以先暂停桌面指针，并在工具中关闭光标录制。</p></details>
+   <details><summary>怎么一键更新？</summary><p>从 2.3.0 起，看到提醒后点一次「一键更新」，应用就会下载、校验并自动重启，保留伙伴、设置和启用状态。也可以在面板、Windows 托盘或 Mac 菜单栏点击「检查并更新」。从 2.3.1 起，若已是最新版本，按钮会提示几秒，再恢复为「检查并更新」。后台每天检查一次，只提醒，不会自行重启。</p><p>2.2.1 及更早版本需要先从本页手动升级一次。Windows 用户请在新版中重新确认登录启动开关。保留程序原名，安装位置需可写。Mac 可能需要系统确认。</p><p>下载中断、文件校验失败或目录不可写时，请先重试。若仍无法更新，请从本页重新下载对应系统的完整安装包，退出旧版后解压到可写目录。不要运行校验失败的文件。</p></details>
    <details><summary>开机后还要自己打开程序吗？</summary><p>完成上面的登录设置后，无需每天手动打开。登录当前账户后，PokéTrail 会在后台恢复伙伴和偏好设置。请保留应用和启动项。系统的静态指针方案无法单独播放实时 3D 动作。</p></details>
    <details><summary>重启后没有出现怎么办？</summary><p>Windows 请在任务管理器的「启动应用」里检查是否禁用了 PokéTrail。按 <kbd>Win</kbd> + <kbd>R</kbd> 输入 <code>shell:startup</code> 能查看快捷方式。程序移过位置时，请从新位置重新开启「登录时自动启用」。Mac 请检查「登录时打开」，如有失效路径，移除后重新添加应用。</p><p><a href="https://support.microsoft.com/zh-cn/windows/experience/startup-boot/configure-startup-applications-in-windows" target="_blank" rel="noopener noreferrer">微软启动应用说明</a>　<a href="https://support.apple.com/zh-sg/guide/mac-help/mh15189/mac" target="_blank" rel="noopener noreferrer">Apple 登录项说明</a></p></details>
    <details><summary>为什么还能看见原来的箭头？</summary><p>先检查是否关闭「保留系统指针」。系统保护界面、部分全屏程序和自定义光标有自己的显示规则。Mac 在后台无法隐藏箭头时，会保留原指针，让伙伴跟在旁边。</p></details>
-   <details><summary>首次运行提示无法验证发布者怎么办？</summary><p>Windows 包没有商业发布者签名，Mac 包仅有本地签名。请确认文件来源，按需<a href="download/SHA256SUMS.txt" download>下载 SHA-256 校验值</a>。设备受管理或系统提示恶意软件、文件损坏时，请停止运行。无需关闭系统安全保护。</p></details>
+   <details><summary>首次运行提示无法验证发布者怎么办？</summary>
+    <p>Windows 包没有商业发布者签名，Mac 包仅有本地签名。本站 3.0.0 版文件纯净无捆绑，经 Microsoft Defender 扫描未发现病毒。</p>
+    <p>若仅有此提示，确认文件来自本站且 <a href="download/SHA256SUMS.txt" download>SHA-256 校验值</a>一致后，<strong>即可安全保留</strong>。</p>
+    <p>设备受管理或系统提示恶意软件、文件损坏时，请停止运行。无需关闭系统安全保护。</p>
+   </details>
    <details><summary>怎样临时暂停或卸载？</summary><p>Windows 可用 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>F10</kbd> 暂停，快捷键冲突时以面板提示为准。Mac 点击菜单栏爪印暂停。卸载时先取消登录启动，再退出并还原指针，随后删除解压后的应用。</p></details>
   </div>
  </section>

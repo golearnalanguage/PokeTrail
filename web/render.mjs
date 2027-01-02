@@ -24,8 +24,8 @@ function png(path,width,height,pixels){
 const out=process.argv[2]||'checks/posters'
 mkdirSync(out,{recursive:true})
 const metadata=[]
-for(let i=0;i<6;i++){
- const data=read('portable/models/'+i+'.ptm'),size=data.readUInt32LE()
+for(let i=0;i<12;i++){
+ const data=read((i<6?'portable/models/':'site/dist/models/')+i+'.ptm'),size=data.readUInt32LE()
  const raw=inflateSync(data.subarray(4))
  assert.equal(raw.length,size)
  let a=w.reserve(i,size);assert.ok(a)
@@ -62,7 +62,7 @@ for(let i=0;i<6;i++){
   const ints=new Int32Array(w.memory.buffer,w.commands(),w.commandCount()*10)
   let found=false
   for(let p=0;p<cmds.length;p+=10){
-   if(ints[p]===5){sparks++;assert.equal(ints[p+1],0xffff16)}
+   if(ints[p]===5){sparks++;if(i===0)assert.equal(ints[p+1],0xffff16)}
    if(ints[p]===6)found=true
    for(let j=p+2;j<p+8;j++)assert.ok(Number.isFinite(cmds[j]))
   }

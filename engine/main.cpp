@@ -4,11 +4,12 @@
 #include "login.hpp"
 #include "install.hpp"
 #include "preferences.hpp"
+#include "collection.hpp"
 
 namespace trail {
-constexpr const wchar_t* appClass=L"PokeTrail.Desktop.2.3.7";
+constexpr const wchar_t* appClass=L"PokeTrail.Desktop.3.0.0";
 constexpr UINT trayMessage=WM_APP+28,restoreMessage=WM_APP+30;
-constexpr UINT_PTR updateTimer=51,pollTimer=52;
+constexpr UINT_PTR updateTimer=51,pollTimer=52,packTimer=53,trayTimer=54;
 constexpr int hotID=517;
 inline float windowScale(HMONITOR monitor){
  UINT dpi=96,dpiY=96;
@@ -22,6 +23,7 @@ class App {
  WindowDots localDots;
  Desktop desktop;
  Studio u;
+ catalog::Collection collection;
  Paint g;
  ComPtr<ID2D1HwndRenderTarget> target;
  PreferencesFile config;
@@ -38,7 +40,7 @@ class App {
  }
  NOTIFYICONDATAW ni{};
  float scale=1;
- bool tray=false,closing=false,tracked=false,dirty=false;
+ bool tray=false,trayV4=false,closing=false,tracked=false,dirty=false;
  int announced=0;
  bool manualCheck=false,resumingUpdate=false;
  std::shared_ptr<releases::Job> pending;
@@ -58,6 +60,7 @@ class App {
  }
  void write(){if(dirty){dirty=false;if(!config.write(u.cfg))u.tell(L"无法写入本机设置，本次仍可使用");}}
  void save(){
+  localDots.select(u.cfg.theme);
   desktop.configure(u.cfg);dirty=true;saveAt=seconds()+.4;
  }
  void setupTray(){
@@ -65,13 +68,16 @@ class App {
   ni.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP|NIF_SHOWTIP;ni.uCallbackMessage=trayMessage;
   ni.hIcon=(HICON)LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(101),IMAGE_ICON,
    GetSystemMetrics(SM_CXSMICON),GetSystemMetrics(SM_CYSMICON),LR_SHARED);
-  wcscpy_s(ni.szTip,u.active?L"PokéTrail 2.3.7 · 桌面指针已启用":L"PokéTrail 2.3.7 · 点击打开伙伴面板");
-  tray=!!Shell_NotifyIconW(NIM_ADD,&ni);
-  if(tray){ni.uVersion=NOTIFYICON_VERSION_4;Shell_NotifyIconW(NIM_SETVERSION,&ni);}
+  wcscpy_s(ni.szTip,u.active?L"PokéTrail 3.0.0 · 桌面指针已启用":L"PokéTrail 3.0.0 · 点击打开伙伴面板");
+  tray=Shell_NotifyIconW(NIM_ADD,&ni)||Shell_NotifyIconW(NIM_MODIFY,&ni);
+  ni.uVersion=NOTIFYICON_VERSION_4;
+  trayV4=tray&&Shell_NotifyIconW(NIM_SETVERSION,&ni);
+  if(tray)KillTimer(wnd,trayTimer);
+  else SetTimer(wnd,trayTimer,5000,nullptr);
  }
  void updateTray(){
   if(!tray)return;
-  wstring text=u.active?L"PokéTrail 2.3.7 · 桌面指针已启用":L"PokéTrail 2.3.7 · 桌面指针已暂停";
+  wstring text=u.active?L"PokéTrail 3.0.0 · 桌面指针已启用":L"PokéTrail 3.0.0 · 桌面指针已暂停";
   if(!u.newer.empty())text+=L" · 新版 "+u.newer+L" 可更新";
   else if(u.hotkeyWorks)text+=L"  "+u.hotkey;
   wcscpy_s(ni.szTip,text.c_str());Shell_NotifyIconW(NIM_MODIFY,&ni);
@@ -95,6 +101,12 @@ class App {
  }
  void checkUpdate(bool manual){
   if(closing)return;
+  collection.refresh(u,manual);
+#ifdef TRAIL_LOCAL
+  // The offline preview must not replace itself with a public build.
+  SetTimer(wnd,updateTimer,86400000,nullptr);
+  return;
+#endif
   if(manual){
    if(!IsWindowVisible(wnd)||IsIconic(wnd))show();
    manualCheck=true;
@@ -117,9 +129,9 @@ class App {
    if(!manualCheck||!job->install||version<=releases::current)return;
    if(!config.write(u.cfg)){failUpdate(L"无法保存设置，更新已取消。请检查磁盘空间");return;}
    dirty=false;
-   if(job->transfer.accept(desktop.requested(),IsWindowVisible(wnd)&&!IsIconic(wnd))){
+   if(job->transfer.accept(desktop.requested(),IsWindowVisible(wnd),IsWindowVisible(wnd)&&IsIconic(wnd))){
     // Normal shutdown also restores the native cursor and stops its guard.
-    closing=true;DestroyWindow(wnd);return;
+    quitApp();return;
    }
    failUpdate(L"新版未能启动，当前版本仍可使用");return;
   }
@@ -161,12 +173,12 @@ class App {
   auto txt=wstring(u.active?L"暂停桌面指针":L"启用桌面指针")+(u.hotkeyWorks?L"\t"+u.hotkey:L"");
   AppendMenuW(menu,MF_STRING,2,txt.c_str());
   HMENU pets=CreatePopupMenu();
-  for(int i=0;i<Count;++i)AppendMenuW(pets,MF_STRING|(i==u.cfg.theme?MF_CHECKED:0),20+i,themes[i].cn);
+  for(int i=0;i<Total;++i)if(u.packs.present(i))AppendMenuW(pets,MF_STRING|(i==u.cfg.theme?MF_CHECKED:0),20+i,themes[i].cn);
   AppendMenuW(menu,MF_POPUP,UINT_PTR(pets),L"切换伙伴");
   AppendMenuW(menu,MF_STRING|(u.cfg.keep?MF_CHECKED:0),3,L"保留系统指针");
   int recording=desktop.recordingMode();
   AppendMenuW(menu,MF_STRING|(recording<0?MF_GRAYED:recording?MF_CHECKED:0),7,
-              recording<0?L"当前系统不支持截图隐藏":L"允许录屏显示伙伴");
+              recording<0?L"当前系统不支持截图隐藏":L"允许录屏显示伙伴（串流显示）");
   u.login=login.enabled();
   AppendMenuW(menu,MF_STRING|(u.login?MF_CHECKED:0),5,L"登录时自动启用");
   wstring updateText=u.updateLabel();
@@ -178,15 +190,24 @@ class App {
   DestroyMenu(menu);PostMessageW(wnd,WM_NULL,0,0);
   if(code==7)desktop.toggleRecording();
   if(code==6)checkUpdate(true);
-  if(code==5)setLogin();if(code==1)show();if(code==2)toggle();if(code==3)u.act(ToggleKeep);if(code>=20&&code<26)u.select(code-20);if(code==4)PostMessageW(wnd,WM_CLOSE,0,0);
+  if(code==5)setLogin();if(code==1)show();if(code==2)toggle();if(code==3)u.act(ToggleKeep);if(code>=20&&code<20+Total)u.select(code-20);
+  if(code==4)quitApp();
  }
  void show(){
   if(IsIconic(wnd))ShowWindow(wnd,SW_RESTORE);
   else ShowWindow(wnd,SW_SHOWNORMAL);
   SetForegroundWindow(wnd);next=0;tickAt=seconds();
  }
- void minimize(){
-  write();if(tray)ShowWindow(wnd,SW_HIDE);else ShowWindow(wnd,SW_MINIMIZE);
+ void hidePanel(){
+  write();
+  // Never hide the only way back to the panel while Explorer is restarting.
+  if(!tray||!Shell_NotifyIconW(NIM_MODIFY,&ni))setupTray();
+  if(tray)ShowWindow(wnd,SW_HIDE);
+  else if(!IsIconic(wnd))ShowWindow(wnd,SW_MINIMIZE);
+ }
+ void quitApp(){
+  closing=true;
+  DestroyWindow(wnd); // WM_DESTROY stops the worker and restores the cursor.
  }
  void bindKeys(){
   if(u.hotkeyWorks)UnregisterHotKey(wnd,hotID);
@@ -204,7 +225,7 @@ class App {
   if(locks[0].h)return true;
   if(HWND previous=earlierWindow()){
    if(!switchButton||!u.replacing){
-    u.replacing=true;show();u.tell(L"请在面板右下角切换到 2.3.7",3);return false;
+    u.replacing=true;show();u.tell(L"请在面板右下角切换到 3.0.0",3);return false;
    }
    switch(leaveEarlierVersion(previous)){
     case OldExit::Other:u.tell(L"请先退出其他位置的 PokéTrail，再启用新版",5);return false;
@@ -258,7 +279,9 @@ class App {
    if(desktop.requested())toggle();else u.keyboard=false;
   }else if(key==VK_TAB)u.keyboardStep(shift);
   else if(key>='1'&&key<='6'){
-   u.select(int(key-'1'));if(u.keyboard)u.focus=First+u.cfg.theme;
+   u.select(u.pages.first()+int(key-'1'));if(u.keyboard)u.focus=First+u.selected();
+  }else if(key==VK_PRIOR||key==VK_NEXT){
+   u.turnPage(key==VK_PRIOR?-1:1);
   }else if(key==VK_SPACE||key==VK_RETURN){
    if(u.keyboard&&u.focus)u.act(u.focus);else if(u.live()){u.pet.event(Event::Down);u.pet.event(Event::Up);}
    else u.select(u.cfg.theme);
@@ -270,7 +293,9 @@ class App {
     else u.cfg.power=clamp(u.cfg.power+d*(shift?10:2),0,100);
     u.change();
    }else{
-    u.select((u.cfg.theme+d+Count)%Count);if(u.keyboard)u.focus=First+u.cfg.theme;
+    if(key==VK_UP||key==VK_DOWN)u.turnPage(key==VK_UP?-1:1);
+    else if(u.keyboard&&(u.focus==PrevPage||u.focus==NextPage))u.turnPage(d);
+    else u.stepSelection(d);
    }
   }
   if(u.pointerArea())cursor();
@@ -300,13 +325,17 @@ class App {
    if(errors>2&&!closing){
     closing=true;desktop.shutdown();
     MessageBoxW(wnd,L"无法建立 3D 绘制环境。请检查图形驱动，重新打开 PokéTrail。",L"PokéTrail",MB_OK|MB_ICONERROR);
-    PostMessageW(wnd,WM_CLOSE,0,0);
+    quitApp();
    }
   }
   presenting=false;
  }
  LRESULT handle(UINT msg,WPARAM w,LPARAM l){
-  if(taskCreated&&taskCreated==msg){setupTray();return 0;}
+  if(taskCreated&&taskCreated==msg){
+   setupTray();
+   if(!tray&&!IsWindowVisible(wnd))ShowWindow(wnd,SW_SHOWMINNOACTIVE);
+   return 0;
+  }
   auto coord=[&](){return V{GET_X_LPARAM(l)/scale,GET_Y_LPARAM(l)/scale};};
   switch(msg){
   case WM_CREATE:{
@@ -335,7 +364,8 @@ class App {
    hasFocus=LOWORD(w)!=WA_INACTIVE;
    if(hasFocus)u.login=login.enabled();else u.cancel();next=0;break;
   case WM_SIZE:
-   if(w!=SIZE_MINIMIZED&&target){
+   if(w==SIZE_MINIMIZED)write();
+   else if(target){
     if(FAILED(target->Resize(SizeU(LOWORD(l),HIWORD(l))))){g.set(nullptr);target.Reset();}
    }
    next=0;return 0;
@@ -378,15 +408,18 @@ class App {
   }
   case WM_KEYDOWN:useKeys(w);next=0;lastInput=seconds();return 0;
   case WM_HOTKEY:if(w==hotID)toggle();return 0;
-  case WM_SYSCOMMAND:if((w&0xfff0)==SC_MINIMIZE){minimize();return 0;}break;
+  // Let DefWindowProc handle taskbar minimize/restore normally. Only a
+  // close request, including Alt+F4 and the preview X, goes to the tray.
   case WM_TIMER:
+   if(w==trayTimer){if(!tray)setupTray();return 0;}
+   if(w==packTimer){if(!collection.poll(u))KillTimer(wnd,packTimer);next=0;return 0;}
    if(w==pollTimer){pollUpdate();return 0;}
    if(w==updateTimer){KillTimer(wnd,updateTimer);checkUpdate(false);return 0;}
    break;
   case trayMessage:
    if(LOWORD(l)==NIN_BALLOONUSERCLICK&&!u.newer.empty())checkUpdate(true);
-   if(LOWORD(l)==WM_LBUTTONUP||LOWORD(l)==NIN_KEYSELECT)show();
-   if(LOWORD(l)==WM_CONTEXTMENU)popup();
+   if(LOWORD(l)==WM_LBUTTONUP||LOWORD(l)==NIN_SELECT||LOWORD(l)==NIN_KEYSELECT)show();
+   if(LOWORD(l)==WM_CONTEXTMENU||(!trayV4&&LOWORD(l)==WM_RBUTTONUP))popup();
    return 0;
   case restoreMessage:show();return 0;
   case CaptureFailed:show();u.tell(L"无法切换截图隐藏，请检查当前系统支持情况",5);return 0;
@@ -408,16 +441,17 @@ class App {
     if(!IsWindowVisible(wnd))show();
    }else if(u.active&&keep&&!u.cfg.keep)u.tell(L"已启用跟随模式，保留原指针",5);
    else if(u.active&&err==2)u.tell(L"已启用，部分滚动输入可能不可用",5);
-   else if(u.active&&!before&&!resumingUpdate)u.tell(L"桌面已启用，可最小化到托盘",2.3f);
+   else if(u.active&&!before&&!resumingUpdate)u.tell(L"桌面已启用，点 × 可收至托盘",2.3f);
    else if(!u.active&&before)u.tell(L"已暂停，系统指针已还原");
    resumingUpdate=false;updateTray();next=0;return 0;
   }
   case WM_QUERYENDSESSION:if(pending){pending->progress.cancel=true;manualCheck=false;}write();desktop.enable(false);return TRUE;
-  case WM_ENDSESSION:if(w){desktop.shutdown();write();}return 0;
-  case WM_CLOSE:closing=true;DestroyWindow(wnd);return 0;
+  case WM_ENDSESSION:if(w&&!closing)quitApp();return 0;
+  case WM_CLOSE:if(!closing)hidePanel();return 0;
   case WM_DESTROY:
    if(pending)pending->progress.cancel=true;
-   KillTimer(wnd,updateTimer);KillTimer(wnd,pollTimer);
+   collection.cancel();KillTimer(wnd,packTimer);
+   KillTimer(wnd,updateTimer);KillTimer(wnd,pollTimer);KillTimer(wnd,trayTimer);
    desktop.shutdown();write();if(tray)Shell_NotifyIconW(NIM_DELETE,&ni);
    if(u.hotkeyWorks)UnregisterHotKey(wnd,hotID);
    PostQuitMessage(0);return 0;
@@ -431,10 +465,16 @@ public:
   u.onLogin=[this](){setLogin();};
   u.onUpdate=[this](){checkUpdate(true);};
   library.load();localDots.prepare();u.cfg=config.load();
+  int savedSelection=u.cfg.theme;
+  collection.open(u);localDots.select(u.cfg.theme);
+  if(savedSelection!=u.cfg.theme){dirty=true;saveAt=seconds()+.45;}
+  collection.wake=[this](){if(wnd)SetTimer(wnd,packTimer,collection.reader.job?12:36,nullptr);};
   u.pet.dizzy.turns.dice=uint32_t(uint64_t(seconds()*1.e7));
   u.pet.dblTime=clamp(GetDoubleClickTime()*.001f,.2f,.81f);
   u.onSwitch=[this](){toggle(true);};u.onChange=[this](){save();};
-  u.ui=[&](int id){if(id==Minimize)minimize();else PostMessageW(wnd,WM_CLOSE,0,0);};
+  u.ui=[this](int id){
+   if(id==Minimize||id==Close)PostMessageW(wnd,WM_SYSCOMMAND,id==Minimize?SC_MINIMIZE:SC_CLOSE,0);
+  };
   WNDCLASSEXW wc{sizeof(wc)};
   wc.lpfnWndProc=windowProc;wc.style=CS_DBLCLKS|CS_DROPSHADOW;
   wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));wc.hInstance=instance;wc.lpszClassName=appClass;
@@ -443,13 +483,16 @@ public:
   POINT p={};GetCursorPos(&p);auto monitor=MonitorFromPoint(p,MONITOR_DEFAULTTONEAREST);
   MONITORINFO info{sizeof(info)};GetMonitorInfoW(monitor,&info);auto r=info.rcWork;
   displayHz=monitorHz(monitor);scale=windowScale(monitor);int w=int(round(W*scale)),h=int(round(H*scale));
-  HWND hwnd=CreateWindowExW(WS_EX_APPWINDOW,appClass,L"PokéTrail 2.3.7 · 宝可梦 3D 指针",WS_POPUP|WS_MINIMIZEBOX|WS_SYSMENU,
+  HWND hwnd=CreateWindowExW(WS_EX_APPWINDOW,appClass,L"PokéTrail 3.0.0 · 宝可梦 3D 指针",WS_POPUP|WS_MINIMIZEBOX|WS_SYSMENU,
      (r.left+r.right-w)/2,(r.top+r.bottom-h)/2,w,h,nullptr,nullptr,instance,this);
   if(!hwnd)return 2;
   desktop.configure(u.cfg);desktop.start(hwnd);
+  collection.refresh(u);
   if(resume){
    if(WaitForSingleObject(resume->active,0)==WAIT_OBJECT_0){toggle();resumingUpdate=desktop.requested();}
-   if(rollback||!tray||WaitForSingleObject(resume->visible,0)==WAIT_OBJECT_0){
+   if(!rollback&&resume->wasMinimized()){
+    ShowWindow(wnd,SW_SHOWMINNOACTIVE);
+   }else if(rollback||!tray||WaitForSingleObject(resume->visible,0)==WAIT_OBJECT_0){
     show();render();
     if(errors&&!rollback){DestroyWindow(wnd);return 2;}
    }
@@ -473,7 +516,7 @@ public:
    bool visible=IsWindowVisible(wnd)&&!IsIconic(wnd);
    if(visible&&now>=next){
     render();
-    double fps=u.playing||(u.previous&&u.pet.dizzy.active())||u.pressed||now-lastInput<.58||(u.live()&&(u.pet.idle<1.10f||u.pet.anim.type!=Act::None||u.pet.wheel.active()||u.pet.path.movingHome||u.pet.letter.changing()||u.pet.activeDetail()))?
+    double fps=u.pages.moving()||u.playing||(u.previous&&u.pet.dizzy.active())||u.pressed||now-lastInput<.58||(u.live()&&(u.pet.idle<1.10f||u.pet.anim.type!=Act::None||u.pet.wheel.active()||u.pet.path.movingHome||u.pet.letter.changing()||u.pet.activeDetail()))?
                 displayHz:(hasFocus||u.live()?60.:24.);
     double span=1/fps;
     next=(abs(next-now)<span*.46?next:now)+span;
@@ -512,7 +555,7 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,LPWSTR,int){
  }
  bool atLogin=a&&count==2&&!wcscmp(a[1],LoginLink::flag);
  if(a)LocalFree(a);
- Handle one(CreateMutexW(nullptr,TRUE,L"Local\\PokeTrail.Desktop.2.3.7"));
+ Handle one(CreateMutexW(nullptr,TRUE,L"Local\\PokeTrail.Desktop.3.0.0"));
  if(one.h&&GetLastError()==ERROR_ALREADY_EXISTS){
   if(atLogin||resumed)return 0;
   HWND old=FindWindowW(appClass,nullptr);

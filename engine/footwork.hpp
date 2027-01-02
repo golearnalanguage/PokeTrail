@@ -24,14 +24,14 @@ struct Approach{
  void startAt(int id,V body,V tip,V velocity,float size,float space,bool drag){
   start=body;
   launch=velocity/sqrt(1+velocity.len2()/sq(size*46.f));
-  float depth=id==Ember?.51f:id==Bulb?.26f:.32f;
-  float side=id==Ember?.20f:id==Bulb?.44f:.35f;
+  float depth=id==Ember?.51f:onFourFeet(id)?.26f:.32f;
+  float side=id==Ember?.20f:onFourFeet(id)?.44f:.35f;
   travel=(tip-body)/size+V{signf(body.x-tip.x)*side,-depth};
   float span=travel.len();
   amount=smooth(.025f,.52f,span);
   float room=smooth(.02f,.75f,space/size);
   duration=.204f+.062f*sat(span)+.118f*room;
-  if(id==Mew)duration*=.91f;
+  if(hovering(id))duration*=.91f;
   count=span>.97f?3:2;
   phase=0;active=true;
   motion=drag?1.f:smooth(.55f,2.9f,velocity.len()/size);
@@ -62,9 +62,9 @@ struct Approach{
   return mix(reach,mix(takeoff,goal,progress()),weight);
  }
  float step(Articulation& a,int id,float yaw)const{
-  if(weight<=0||amount<=0||id>Ember)return 0;
+  if(weight<=0||amount<=0||!stepsOnGround(id))return 0;
   float bar=phase*count,raise=0;
-  for(int j=0;j<(id==Bulb?4:2);j++){
+  for(int j=0;j<(onFourFeet(id)?4:2);j++){
    bool front=j>=2;
    int order=(j&1)^int(travel.x<0)^int(front);
    float tick=bar-(front?.066f:0);
@@ -109,10 +109,10 @@ struct CarrySteps{
  }
  float apply(Articulation& a,int id,float yaw,float pitch,float amount)const{
   float w=amount*sat(blend.x);
-  if(id>Ember||w<.001f)return 0;
+  if(!stepsOnGround(id)||w<.001f)return 0;
   V forward{x.x,y.x};
   float lift=0;
-  for(int j=0;j<(id==Bulb?4:2);j++){
+  for(int j=0;j<(onFourFeet(id)?4:2);j++){
    bool front=j>=2;
    int offset=(j&1)^int(front);
    float t=phase+offset*.5f-(front?.034f:0);
@@ -138,8 +138,8 @@ struct Footwork{
  Damped support,weight,sway,bob,anticipation;
  float landing=0,lead=1,clock=2;
  static float toeX(int id,int limb,float yaw){
-  constexpr float half[]={.127f,.18f,.2f,.165f};
-  constexpr float depth[]={.026f,-.013f,.242f,.013f};
+  constexpr float half[]={.127f,.18f,.2f,.165f,0,0,.123f,.122f,0,.133f,.073f,.127f};
+  constexpr float depth[]={.026f,-.013f,.242f,.013f,0,0,.03f,.176f,0,.034f,.039f,.014f};
   float u=half[id]*(limb%2?-1.f:1.f),v=limb<2?depth[id]:-.25f;
   return cos(yaw)*u-sin(yaw)*v;
  }
@@ -149,7 +149,7 @@ struct Footwork{
  // Only deliberate travel can initiate a braking pair. The first step
  // finishes on the foot opposite the last high point of the walk cycle.
  void track(const Pursuit& p,int id,float size,float gait,float dt,bool engaged,float tightness){
-  if(id>Ember)return;
+  if(!stepsOnGround(id))return;
   if(p.stillAge<.001f){
    landing=max(landing*exp(-7.f*dt),smooth(1.15f,6.1f,p.steps)*p.focus);
    lead=sin(tau*gait)>0?1.f:-1.f;clock=0;
@@ -161,12 +161,12 @@ struct Footwork{
   float ground=0,shift=0,pass=0;
   // Match the support phase to the lag of the actual body spring, even
   // with the follow speed slider at either end.
-  float delay=.825f*(1.73f/mix(19.f,57.f,tightness))-.010f;
+  float delay=Pursuit::stepDelay(tightness);
   float u=p.movingHome?(p.parkTime-delay)/p.parkDuration:0.f;
   int steps=p.parkSteps;
   float bar=u*steps;
   int first=p.landing.x>p.stance.x?0:1;
-  for(int j=0;j<(id==Bulb?4:2);++j){
+  for(int j=0;j<(onFourFeet(id)?4:2);++j){
    Vec ds{};float tilt=0;
    float s=(j%2?-1.f:1.f);
    bool front=j>=2;
@@ -180,24 +180,25 @@ struct Footwork{
     float lo=k<2?0.f:(k-.5f)/steps,hi=k<0?0:k>=steps-2?1.f:(k+1.5f)/steps;
     float goal=mix(plantedX(p,id,j,lo),plantedX(p,id,j,hi),phase);
     float contact=(p.feet.x-p.origin.x)/size+toeX(id,j,p.yaw.a);
-    float dx=goal-contact,limit=front?.079f:(id==Bulb?.140f:.152f);
+    float dx=goal-contact,limit=front?.079f:(onFourFeet(id)?.140f:.152f);
     float r=sq(sq(dx/limit));
     dx=dx/sqrt(sqrt(sqrt(1+r*r)));
     float envelope=smooth(.008f,.29f,p.stepAmount)*(1-smooth(.975f,1.185f,u));
     float lift=k<0||k>=steps?0:sq(sin(pi*f))*p.stepAmount;
-    float height=front?.042f:id==Bulb?.069f:.077f;
+    float height=front?.042f:onFourFeet(id)?.069f:.077f;
     height+=p.gripFloor*(front?.008f:.016f);
     float raise=lift*height;
     float toe=lift*cos(pi*f);
     tilt=lift*(-.174f+.219f*cos(pi*f));
     float yaw=p.yaw.a;
     float dy=0;
-    if(p.gripFloor>0){
-     // Keep the planted paw behind the hip as it walks diagonally
-     // uphill. A lateral-only correction makes the body slide upwards.
+    if(p.gripFloor>0||abs(p.arrivalLift-p.departureLift)>.001f){
+     // The planted paw accounts for both the ground path and the
+     // ascending screen projection, on the same clock as the hip.
      float line=mix(p.plan(id,lo).y,p.plan(id,hi).y,phase);
-     float dy0=line-(p.feet.y-p.origin.y)/size;
-     dy=p.gripFloor*dy0/sqrt(sqrt(1+sq(sq(dy0/(front?.073f:.110f)))));
+     float liftAtStep=mix(p.stepLift(lo),p.stepLift(hi),phase);
+     float dy0=line-(p.feet.y-p.origin.y)/size+(p.elevation()-liftAtStep)*(1-ease(p.gripFloor));
+     dy=dy0/sqrt(sqrt(1+sq(sq(dy0/(front?.073f:.110f)))));
     }
     ds=footTarget({dx,dy},yaw,.16f+.14f*p.cam,front,1-.63f*lift);
     ds=(ds+Vec{.012f*lift*s,-.025f*lift,raise})*envelope;

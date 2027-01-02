@@ -1,5 +1,6 @@
 #pragma once
 #include "thumbnail.hpp"
+#include "pacing.hpp"
 namespace trail {
 constexpr UINT StateChanged=WM_APP+12,CaptureFailed=WM_APP+13;
 constexpr const wchar_t* dragClass=L"PokeTrail.V1.Overlay";
@@ -27,6 +28,53 @@ inline double monitorHz(HMONITOR monitor){
   return clamp(double(dm.dmDisplayFrequency),60.,240.);
  return 120.;
 }
+// A free-running 144 Hz timer can put two submissions either side of
+// the same compositor boundary. Keep the next wake on a stable phase.
+// The timer never blocks input or queues an extra rendered frame.
+struct DesktopClock {
+ double vblank=0,period=0,draw=0;
+ void measure(double stamp,double span,double requested,double now){
+  if(!(span>=1./241&&span<=1./58&&abs(1./span-requested)<1.35&&
+       stamp>0&&abs(now-stamp)<4*span)){
+   vblank=period=0;return;
+  }
+  vblank=stamp;period=span;
+ }
+ void refresh(bool primary,double requested){
+  // Composition timing is global. Don't apply the primary screen's
+  // phase to a second monitor, RDP, or a stale mode during a change.
+  DWM_TIMING_INFO t{};t.cbSize=sizeof t;
+  LARGE_INTEGER f;
+  if(!primary||FAILED(DwmGetCompositionTimingInfo(nullptr,&t))||
+     !QueryPerformanceFrequency(&f)||!f.QuadPart){vblank=period=0;return;}
+  measure(double(t.qpcVBlank)/f.QuadPart,double(t.qpcRefreshPeriod)/f.QuadPart,requested,seconds());
+ }
+ // Keep a late sub-millisecond wake-up from producing a long stride
+ // immediately followed by a short one. Only regular display steps are
+ // snapped. Buttons, an actual stall, or a monitor switch use wall time.
+ static double poseTime(double due,double now,double last,double rate){
+  if(due<=last||now<=due||rate<1)return now;
+  double delay=now-due;
+  double a=clamp((delay*rate-.16)/.24,0.,1.);
+  return due+delay*a*a*(3-2*a);
+ }
+ double next(double due,double now,double done,double fps,bool full){
+  const bool synced=full&&period>0&&abs(1./period-fps)<1.35;
+  double span=synced?period:1./fps;
+  double start=abs(due-now)<span*.46?due:now;
+  double next=start+span;
+  if(synced){
+   // Reserve room for a heavier view of the same model. A slow shell
+   // query, single click or allocation cannot move the clock by a frame.
+   double work=clamp(done-now,.06*span,.81*span);
+   draw=draw==0?work:draw+(work-draw)*min(.06,span*3.);
+   double phase=vblank+.52*span-clamp(draw+.00032,.09*span,.52*span);
+   double shift=std::remainder(phase-next,span);
+   next+=clamp(shift,-.072*span,.072*span);
+  }
+  return next;
+ }
+};
 // Classify the window, never its title or process. A borderless game
 // can show a normal Windows pointer in menus but lock it for camera
 // movement. A secure desktop isn't an attachment target.
@@ -98,7 +146,7 @@ struct ForegroundSurface {
   // An exclusive surface, modal dialog, shell preview or proven blocker
   // can instead require a cursor that carries the pet itself.
   if(!window||(!exclusive&&kind!=Dialog)||IsRectEmpty(&bounds))return false;
-  // Start on the outer rim. With a +35 px offset the companion itself
+  // Start on the outer rim. With a wide offset the companion itself
   // can reach a dialog well before the pointer does.
   RECT rim=bounds,part{};
   int pad=int(ceil(12*scale));InflateRect(&rim,pad,pad);
@@ -248,18 +296,26 @@ struct Region {
   auto r=bodyOnly?around(m.anchor,m.drawSize()*1.32f+18):m.bounds(false);
   int left=int(floor(r.left*scale))-3,top=int(floor(r.top*scale))-3;
   int right=int(ceil(r.right*scale))+3,bottom=int(ceil(r.bottom*scale))+3;
-  // Up to four body lengths of separation, one body envelope,
-  // the 18/14 px margins in Pet::bounds and a guard on both sides.
-  // Reserve the full gap range once. A slider step or a button press
-  // must not move the window origin by half a tile.
-  float half=((4.f+1.32f)*m.drawSize()+32.f+MaxDistance)*scale*.5f+3;
+  // The marker only needs 14 logical pixels, the body needs its full
+  // pose envelope. Keep a fixed travel budget across slider changes.
+  // The lag spring softens with spacing but saturates with speed.
+  // Budget for the wider of a long stride and a small, distant pet.
+  // A detached pet has a separate pin tile, so needs no chase margin.
+  float size=m.drawSize(),body=1.32f*size+18.f,pin=14.f;
+  float travel=max(4.f*size+.7f*MaxDistance,1.4f*size+4.55f*MaxDistance);
+  float radius=bodyOnly?body:.5f*(body+pin+travel);
+  float half=radius*scale+3;
   int reserve=int(ceil(half*2));
   int ww=(max(reserve,right-left)+31)&~31,hh=(max(reserve,bottom-top)+31)&~31;
   if(ww>w||hh>h){w=max(w,ww);h=max(h,hh);smallerAt=now;}
   if(ww<w||hh<h){
    if(now-smallerAt>.85){w=ww;h=hh;smallerAt=now;}
   }else smallerAt=now;
-  V center=bodyOnly?m.anchor*scale:(m.anchor+m.tip)*(.5f*scale);
+  // A midpoint runs into the wider body margin first. Weight each
+  // endpoint so the two margins reach the rim at the same separation.
+  // Both axes then use the same fraction, even on diagonal reversals.
+  float weight=(radius-body)/travel;
+  V center=(bodyOnly?m.anchor:mix(m.anchor,m.tip,weight))*scale;
   // An extra strip used by a fast flick must not shift the origin by
   // half a tile as the backing store grows/shrinks.
   x=clamp(int(round(center.x-half)),min(left,right-reserve),left);
@@ -419,6 +475,7 @@ class Desktop {
  std::atomic<int> recording{-1}; // unsupported, excluded (0), allowed (1)
  std::atomic<bool> changeRecording{false};
  Settings desired;
+ std::shared_ptr<const Rig> desiredRig;
  bool shown=false,registered=false,moved=false;
  std::deque<MouseEvent> input;
  static LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM w,LPARAM l){
@@ -530,6 +587,7 @@ class Desktop {
   bool lkey=false,rkey=false,mkey=false,suspend=true;
   HMONITOR monitor=nullptr;
   float scale=1,rate=120;
+  CompanionPacing pacing;DesktopClock clock;double armedAt=0;
   double last=seconds(),due=0,beat=0;
   CursorSample cursor;
   LayerOrder order,pinOrder;
@@ -569,39 +627,47 @@ class Desktop {
    }
    if(!want){
     if(enabled)stop();
+    library.active.reset();
     if(ending)break;
     HANDLE wake[]={changed};
     MsgWaitForMultipleObjectsEx(1,wake,INFINITE,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
     continue;
    }
    if(!enabled||dirty){
-    std::lock_guard<std::mutex> lock(mutex);m.cfg=desired;
+    std::lock_guard<std::mutex> lock(mutex);
+    if(library.active!=desiredRig||m.cfg.theme!=desired.theme)suspend=true;
+    m.cfg=desired;library.active=desiredRig;
    }
    if(!enabled){
     try{
      if(!frames)frames=std::make_unique<DesktopFrames>();
      for(auto& f:frames->pair)f.ensure(192,192);
-     region=Region{};raw(true);setKeeps();enabled=true;report(true,kept,!registered?2:0);suspend=true;due=0;
+     region=Region{};raw(true);setKeeps();enabled=true;report(true,kept,!registered?2:0);suspend=true;due=0;clock={};armedAt=0;
     }catch(...){stop();frames.reset();want=false;report(false,false,1);continue;}
    }else if(dirty&&(m.cfg.keep!=prevKeep||(!kept&&m.cfg.theme!=pinTheme))){
     setKeeps();report(true,kept);
    }else m.cfg.keep=kept;
    double now=seconds();
-   if(now<due&&!dirty&&(input.empty()||cursor.defer)&&!sleepMode){
+   // Use the same high-resolution deadline for a hover and a chase.
+   // A coarse timeout can stretch a 16.7 ms hover to 31 ms and make
+   // the first moving pose start from a stale sample. Raw movement
+   // still wakes a resting companion immediately.
+   if(now<due&&!dirty&&(input.empty()||cursor.defer)&&!(sleepMode&&moved)){
     double dt=due-now;
     if(timer.h){
-     armTimer(timer,dt);HANDLE wait[]={timer,changed};
+     // Several mouse reports can arrive per refresh. Keep the existing
+     // alarm through those reports rather than restarting it each time.
+     if(armedAt!=due){armTimer(timer,dt);armedAt=due;}
+     HANDLE wait[]={timer,changed};
      auto code=MsgWaitForMultipleObjectsEx(2,wait,INFINITE,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+     if(code==WAIT_OBJECT_0)armedAt=0;
      if(code==WAIT_OBJECT_0+1)SetEvent(changed);
-    }else MsgWaitForMultipleObjectsEx(0,nullptr,DWORD(ceil(dt*1000)),QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+    }else{
+     HANDLE wait[]={changed};
+     if(MsgWaitForMultipleObjectsEx(1,wait,DWORD(ceil(dt*1000)),QS_ALLINPUT,MWMO_INPUTAVAILABLE)==WAIT_OBJECT_0)
+      SetEvent(changed);
+    }
     continue;
-   }
-   if(now<due&&sleepMode&&!moved&&input.empty()&&!dirty){
-    HANDLE handle[]={changed};
-    DWORD code=MsgWaitForMultipleObjectsEx(1,handle,DWORD(ceil((due-now)*1000)),QS_ALLINPUT,MWMO_INPUTAVAILABLE);
-    if(code==WAIT_OBJECT_0)SetEvent(changed);
-    if(code!=WAIT_OBJECT_0+1)continue;
-    dispatch();now=seconds();
    }
    if(!want||ending)continue;
    moved=false;
@@ -633,7 +699,7 @@ class Desktop {
    }
    auto mon=MonitorFromPoint(pos,MONITOR_DEFAULTTONEAREST);
    if(mon!=monitor||now>=metricsAt){
-    if(mon!=monitor)preview={};
+    if(mon!=monitor){preview={};clock={};}
     metricsAt=now+2.25;
     monitor=mon;MONITORINFOEXW mi{};mi.cbSize=sizeof(mi);GetMonitorInfoW(mon,&mi);
     UINT dx=96,dy=96;GetDpiForMonitor(mon,MDT_EFFECTIVE_DPI,&dx,&dy);
@@ -645,6 +711,7 @@ class Desktop {
      setKeeps();report(true,kept,kept?4:0);
     }
     rate=float(monitorHz(mon));
+    clock.refresh((mi.dwFlags&MONITORINFOF_PRIMARY)!=0,rate);
    }
    // Never demote a visible paired cursor on a single failed read.
    // Refresh its public handle, since role contents may have changed.
@@ -671,7 +738,10 @@ class Desktop {
    }
    // Resume the same pose after a slow app switch. Only an explicit
    // suspension, device change or teleport should recenter the pet.
-   float elapsed=min(.05f,float(now-last));last=now;
+   double tick=now;
+   if(!dirty&&!sleepMode&&input.empty()&&!lb&&!rb&&!mb&&!transferred)
+    tick=DesktopClock::poseTime(due,now,last,rate);
+   float elapsed=min(.05f,float(tick-last));last=tick;
    // Between reports Windows moved the last combined image by the full
    // pointer delta. Only compensate while that image actually owns the
    // pet. Keep the normal spring for an ordinary HWND, grips and falls.
@@ -711,6 +781,8 @@ class Desktop {
      else if(busy)role=shape==systemShape(waitRole)?waitRole:waitRole+1;
     }
     bool raise=false,priority=false,pair=false,covered=false,holdPair=false;
+    m.body.reducedSamples=pacing.prepare(m.id,int(rate),scale*m.drawSize());
+    double rasterStart=optional(m.id)?seconds():0;
     Surface& frame=frames->compose(m,region,scale,[&]{
      bool publish=role>=0&&!hidden&&!split;
      // Visibility controls who may publish. Geometry controls when a
@@ -740,6 +812,7 @@ class Desktop {
     });
     if(!priority&&!holdPair&&(!front.failed||!covered))front.reset();
     bool attempt=priority&&!front.failed;
+    if(optional(m.id))pacing.sample(seconds()-rasterStart,!sleepMode);
     // The on-screen size comes from one projection in physical pixels.
     // The native plane is only a carrier, not a second sizing policy.
     auto reach=PreviewCursor::reach(m,scale);
@@ -790,9 +863,8 @@ class Desktop {
    sleepMode=m.idle>1.10f&&!m.down&&!m.rightDown&&!m.middleDown&&input.empty()
              &&!m.activeDetail()&&!m.letter.changing()&&!m.wheel.active()&&!m.path.movingHome
              &&m.anim.type==Act::None&&m.pace<.012f&&abs(m.path.yaw.v)<.12f;
-   float fps=!sleepMode?rate:min(rate,m.nap>1.6f?30.f:60.f);
-   double span=1.0/fps;
-   due=(abs(due-now)<span*.46?due:now)+span;
+   float fps=!sleepMode?float(pacing.target()):min(rate,m.nap>1.6f?30.f:60.f);
+   due=clock.next(due,now,seconds(),fps,!sleepMode&&fps==rate);
   }
   hide();if(registered)raw(false);lease.release();
  }
@@ -802,7 +874,7 @@ public:
  void toggleRecording(){changeRecording=true;SetEvent(changed);}
  void start(HWND parent){owner=parent;thread=std::thread([this]{run();});}
  void configure(const Settings& s){
-  {std::lock_guard<std::mutex> lock(mutex);desired=s;}
+  {std::lock_guard<std::mutex> lock(mutex);desired=s;desiredRig=library.active;}
   SetEvent(changed);
  }
  void enable(bool active){want=active;SetEvent(changed);}
