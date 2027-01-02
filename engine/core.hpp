@@ -159,8 +159,17 @@ inline C rgb(float r,float g,float b){return (byte(r)<<16)|(byte(g)<<8)|byte(b);
 inline C blend(C a,C b,float f){return rgb(mix(float(a>>16),float(b>>16),f),mix(float((a>>8)&255),float((b>>8)&255),f),mix(float(a&255),float(b&255),f));}
 inline uint32_t pixel(C color,float a=1){a=sat(a);return (uint32_t(byte(a*255))<<24)|rgb((color>>16)*a,((color>>8)&255)*a,(color&255)*a);}
 constexpr C Black=0x111111,White=0xffffff,Yellow=0xffd62c;
-constexpr int Smallest=32,DefaultSize=62,Biggest=112,MaxDistance=35,Count=6;
-enum Species { Pika, Turtle, Bulb, Ember, Mew, Karp };
+constexpr int Smallest=32,DefaultSize=62,Biggest=112,MaxDistance=50,Count=6;
+// Count is the stable size of the built-in set and the original web demo.
+// The first six IDs are persisted by older versions. Never renumber them.
+enum Species { Pika, Turtle, Bulb, Ember, Mew, Karp,
+               Piplup, Eevee, Jirachi, Emolga, Snivy, Rowlet, Total };
+constexpr int Extra=Total-Count;
+constexpr bool optional(int i){return i>=Count&&i<Total;}
+constexpr bool known(int i){return i>=0&&i<Total;}
+constexpr bool stepsOnGround(int i){return i<=Ember||i==Piplup||i==Eevee||i==Snivy||i==Rowlet||i==Emolga;}
+constexpr bool onFourFeet(int i){return i==Bulb||i==Eevee;}
+constexpr bool hovering(int i){return i==Mew||i==Jirachi;}
 struct Theme{
  int dex;
  const wchar_t *cn,*en;
@@ -174,12 +183,19 @@ constexpr Theme themes[]={
  {4,L"小火龙",L"Charmander",0xff832d,0xffe3c6,0x91380e,.64f,.297f,37,60,.74f,.465f},
  {151,L"梦幻",L"Mew",0xfa90c0,0xffe1ef,0x9b3b73,.528f,.24f,28,54,1.36f,.75f},
  {129,L"鲤鱼王",L"Magikarp",0xff5740,0xffdcd4,0x9e3024,1.04f,.42f,48,57,.62f,.475f},
+ {393,L"波加曼",L"Piplup",0x4bb9f6,0xd9f1ff,0x14508b,.438f,.179f,30,56,.60f,.40f},
+ {133,L"伊布",L"Eevee",0xd89450,0xffead2,0x794321,.458f,.168f,35,60,.85f,.345f},
+ {385,L"基拉祈",L"Jirachi",0xffce36,0xfff3c3,0x80601c,.425f/1.10f,.152f,21,48,1.33f,.84f},
+ {587,L"电飞鼠",L"Emolga",0xffbd14,0xffedbb,0x7d4b10,.485f,.189f,30,54,.705f,.78f},
+ {495,L"藤藤蛇",L"Snivy",0x69c857,0xe4f5cb,0x30642c,.733f,.275f,44,64,.735f,.40f},
+ {722,L"木木枭",L"Rowlet",0x4dccae,0xdaf6eb,0x13664f,.404f,.150f,22,48,.73f,.345f},
 };
+static_assert(sizeof(themes)/sizeof(Theme)==Total && int(Piplup)==Count);
 struct Settings{
  int theme=0,size=DefaultSize,power=56;
  bool keep=false,night=false,outline=true,effects=true,autoFade=true;
  int distance=0; // extra logical pixels beyond the species' natural stance
- const Theme& colors()const{return themes[clamp(theme,0,Count-1)];}
+ const Theme& colors()const{return themes[clamp(theme,0,int(Total)-1)];}
  float strength()const{return power*.01f;}
 };
 inline float cycle(float t){return t-floor(t);}

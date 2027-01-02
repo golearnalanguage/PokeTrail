@@ -1,4 +1,5 @@
-"""Compile a six-character desktop rig pack from the supplied Gen 1 Blender files.
+"""Compile rig packs from the supplied Blender collections.
+For the optional catalog use Blender 5.1 with -- <library root> <build folder> --companions.
 Blender 4.5 LTS, --factory-startup --disable-autoexec -b -P source/export.py -- <gen1> [destination]
 No source .blend is saved. Scene actions run with NLA and embedded scripts disabled.
 """
@@ -11,7 +12,14 @@ args = sys.argv[sys.argv.index('--')+1:]
 root=Path(args[0])
 out=Path(args[1]) if len(args)>1 else Path('assets')
 out.mkdir(exist_ok=True,parents=True)
-roster=[25,7,1,4,151,129]
+# Source numbers in generations 6+ are development IDs, not the Pokédex number.
+extra='--companions' in args
+optional={393:'pm0393',133:'pm0133_00',385:'pm0385',587:'pm0587_00',495:'pm0495',722:'pm0841'}
+if extra:
+    sources_by_id={i:next(root.rglob(name+'.blend')) for i,name in optional.items()}
+    roster=list(optional)
+else:
+    roster=[25,7,1,4,151,129]
 # Maximum intervals per motion, including denser sampling of brief contact poses.
 clips={0:32,10:48,30:30,100:32,150:9,151:18,155:20,
        280:48,281:35,282:39,320:48,340:41,400:54,410:54,450:46,460:24,461:24,
@@ -21,6 +29,15 @@ gestures={25:{340,400,460,461,462},7:{461},1:{410,320,461},4:{400,410},151:{410,
 def store(file,fmt,*v): file.write(struct.pack('<'+fmt,*v))
 def mat3x4(m): return [m[r][c]for r in range(3)for c in range(4)]
 def get_tag(s):
+    # XY/Sun & Moon use an older bone vocabulary.
+    if s in ('LEar1','REar1'):return 4
+    if s in ('LEar2','REar2'):return 12
+    if s in ('RHand','LHand'):return 7
+    if s in ('LFoot','RFoot'):return 13
+    if s.startswith('Tail'):return 5
+    if s in ('spine','Spine1'):return 8
+    if s=='Spine2':return 9
+    s=s.lower()
     if s=='head':return 1
     if s.endswith('_hand') or ('_index' in s and 'foot' not in s):return 7
     if 'eyelid' in s:return 2
@@ -37,7 +54,7 @@ def get_tag(s):
     return 0
 def rig(i):
     started=time.time()
-    f=root/('pm%04d_00.blend'%i)
+    f=sources_by_id[i] if extra else root/('pm%04d_00.blend'%i)
     bpy.ops.wm.open_mainfile(filepath=str(f),load_ui=False,use_scripts=False)
     sc=bpy.context.scene
     arm=next(o for o in sc.objects if o.type=='ARMATURE')
@@ -79,13 +96,31 @@ def rig(i):
             if node.type!='TEX_IMAGE' or not node.image:continue
             for j,tag in enumerate(['_alb.png','_ao.png','_lym.png','_msk.png']):
                 if tag in node.image.name:refs[j]=register_image(node.image)
-        assert refs[0]>=0
+        if i==587:
+            img=next(n.image for n in ns if n.type=='TEX_IMAGE' and n.image and '_col' in n.image.name)
+            refs[0]=register_image(img)
+        assert refs[0]>=0,(i,m.name)
         palette=[]
         for j in range(4):
             node=ns.get('Mix (Legacy)'+('.%03d'%j if j else ''))
             on=node and node.inputs[0].is_linked and not node.inputs[2].is_linked
             palette.extend(list(node.inputs[2].default_value[:3]) if on else [-1.0]*3)
-        typ=1 if 'eye' in m.name else 2 if 'fire' in m.name else 0
+        typ=1 if 'eye' in m.name.lower() else 2 if 'fire' in m.name else 0
+        # Newer material rigs provide palette channels on a node group.
+        # Only the albedo mask is used for a lit body. Emissive channels
+        # are a second effect and may be white on an otherwise tinted mesh.
+        if extra and typ==1:
+            node=next((n for n in ns if n.type=='GROUP' and n.inputs.get('BaseColorLayer1')),None)
+            if node:
+                palette=[x for j in range(1,5) for x in node.inputs[f'BaseColorLayer{j}'].default_value[:3]]
+        # Small pupils need the same contrast as the original six, even
+        # at 32 px. Retain each iris hue and its authored catch light.
+        if extra and typ==1:
+            if i==722:palette[3:6]=[.025,.021,.024]
+            if i==385:palette[:9]=[.012,.015,.021,.013,.025,.036,.052,.083,.12]
+            if i==393:palette[:3]=[.022,.107,.277]
+        if extra and typ!=1:refs[2]=-1
+        if i==587 and m.name=='Mouth':typ=6
         item=struct.pack('<i4i12f',typ,*refs,*palette)
         if item not in mats:mats.append(item)
         matmap[m.name]=mats.index(item)
@@ -105,6 +140,13 @@ def rig(i):
             for li in triangle.loops:
                 vi=mesh.loops[li].vertex_index
                 coords=tuple(uv[li].uv)
+                # Gen 5 uses a mirrored half-face UV node. Bake that
+                # transform, keeping the other atlas cells for expressions.
+                if i==587:
+                    kind=mesh.materials[triangle.material_index].name
+                    u,v=coords
+                    if 'Eye' in kind:coords=(min(u,.5-u)*2,v)
+                    elif kind=='Mouth':coords=(abs(u-.25)*1.9+.004,v)
                 normal=mesh.corner_normals[li].vector
                 key=(vi,coords,tuple(round(d,4)for d in normal))
                 if key not in remap:
@@ -122,7 +164,24 @@ def rig(i):
             tcount+=1
     assert vcount<65535
     actions={int(a.name[13:18])-(20000 if i==151 else 0):a for a in bpy.data.actions if len(a.name)>18 and a.name[13:18].isdigit()}
-    if i==129:
+    if extra:
+        standard={0,10,30,100,150,151,155,280,281,282,320,400,410,450,461,511,550,560}
+        clips.update({510:22,520:46,521:31,522:33,300:38,20000:46,20030:52,20100:24,20550:42,10030:50,10100:36})
+        standard.update({520,521,522})
+        if i==385: actions={k-20000:v for k,v in actions.items() if k>=20000}
+        if i==393: standard.update({10030,10100})
+        if i==722: standard.update({20000,20030,20100})
+        if i==587:
+            mapping={0:'kw01_wait01',10:'kw33_moveA01',30:'fi20_walk01',100:'fi21_run01',
+                150:'kw32_happyA01',151:'kw32_happyB01',155:'ba01_land01',280:'kw21_sleepA01',
+                281:'kw21_sleepB01',282:'kw20_drowseC01',320:'kw35_playA01',400:'ba20_buturi01',
+                410:'kw60_touch01',450:'ba21_tokusyu01',461:'kw50_eatB01',511:'kw20_drowseB01',
+                520:'ba41_down01',550:'kw32_happyB01',560:'kw36_mad01',20000:'ba10_waitA01'}
+            actions={code:next(a for a in bpy.data.actions if a.name.endswith(name)) for code,name in mapping.items()}
+            standard=set(actions)
+        active={k:clips[k] for k in sorted(standard)}
+        assert not set(active)-set(actions),(i,set(active)-set(actions))
+    elif i==129:
         active={k+10000:clips[k] for k in (0,10,30,100,280,281,282,410,450,550,560)}
         active[511]=clips[511]
         active[0]=clips[0]
@@ -142,6 +201,7 @@ def rig(i):
         # In this collection a loop ends with a one-frame hold after
         # returning to the initial pose. Keep the seam, omit the hold.
         cyclic = '_loop.' in a.name and hi-lo>2
+        if extra and (code%10000 in (0,30,100,281)):interval=102
         if cyclic:
             hi-=1
             if code%10000 in (30,100):
@@ -155,7 +215,7 @@ def rig(i):
             active_arm=arm.evaluated_get(bpy.context.evaluated_depsgraph_get())
             mm=active_arm.matrix_world
             poses=active_arm.pose.bones
-            p=poses.get('origin',poses.get('waist'))
+            p=poses.get('origin',poses.get('Origin',poses.get('waist')))
             path.append(list((mm@p.matrix).translation))
             data=[]
             for b in bones:
@@ -176,12 +236,28 @@ def rig(i):
             # The supplied files have a separate origin child, with the
             # opposite translation in its rotated parent. Collapse the pair
             # to keep local channels periodic even when two clips blend.
-            if ids.get('origin')==1 and bones[1].parent==bones[0]:
+            if ids.get('origin',ids.get('Origin'))==1 and bones[1].parent==bones[0]:
                 for j in range(len(arr)):
                     q=arr[j,0,3:7]
                     v=mathutils.Quaternion((q[3],*q[:3])).inverted()@Vector(arr[j,0,:3]-arr[0,0,:3])
                     arr[j,1,:3]+=np.array(v)/arr[j,0,7:10]
                     arr[j,0,:3]=arr[0,0,:3]
+        # A gliding Emolga carries 23 cm of vertical travel in the source.
+        # Keep the relative motion here; the live run/landing envelopes add altitude.
+        if i==587 and code in (100,20000,400,450,520):
+            arr[:,0,2]-=.233
+        # Remove tiny drift in mocap loop endpoints without a final snap.
+        if extra and code%10000 in (0,30,100,281,461):
+            if i==587 and code==461: pass
+            else:
+                signs=(arr[0,:,3:7]*arr[-1,:,3:7]).sum(1)<0
+                close=arr[0].copy()
+                close[signs,3:7]*=-1
+                delta=close-arr[-1]
+                for j,u in enumerate(np.linspace(0,1,len(arr))):
+                    arr[j]+=delta*(u*u*(3-2*u))
+                    q=arr[j,:,3:7]
+                    q/=np.maximum(1e-8,np.linalg.norm(q,axis=1))[:,None]
         assert np.isfinite(arr).all()
         # Opposite quaternion signs represent the same rotation.
         for u in range(1,len(arr)):
@@ -196,7 +272,7 @@ def rig(i):
         # so the viewer can crossfade poses before applying forward kinematics.
         track=io.BytesIO()
         dyn=np.max(np.abs(arr-arr[:1]),axis=(0,2))>1e-5
-        store(track,'IIIf',code,steps+1,int(dyn.sum()),float((hi-lo)/60))
+        store(track,'IIIf',code,steps+1,int(dyn.sum()),float((hi-lo)/(30 if i==587 else 60)))
         track.write(dyn.astype('u1').tobytes())
         track.write(arr[0].tobytes())
         track.write(arr[1:,dyn,:].tobytes())
@@ -211,6 +287,8 @@ def rig(i):
         for src in sources:store(pack,'I',len(src));pack.write(src)
         for track in tracks.values():pack.write(track)
     print('OK %03d: %d bones / %d vertices / %d triangles / %d surfaces / %d clips / %.2f MB / %.1fs'%(i,n,vcount,tcount,len(mats),len(tracks),dest.stat().st_size/1e6,time.time()-started),flush=True)
-    if Path('checks').is_dir():
-        Path('checks/rig%03d.json'%i).write_text(json.dumps(dict(animations=report,surfaces=matmap,bones=list(ids)),indent=1))
-for k in roster:rig(k)
+    if extra or Path('checks').is_dir():
+        ((out if extra else Path('checks'))/('rig%03d.json'%i)).write_text(json.dumps(dict(animations=report,surfaces=matmap,bones=list(ids)),indent=1))
+for k in roster:
+    if extra and len(args)>3 and str(k) not in args[3:]:continue
+    rig(k)

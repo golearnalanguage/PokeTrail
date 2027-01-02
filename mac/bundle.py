@@ -1,4 +1,4 @@
-"""Supply both macOS slices in bin/. Put six original thumbnails in checks/posters/."""
+"""Supply both macOS slices in bin/. Built-ins are drawn live. Only add-on portraits are assets."""
 from pathlib import Path
 import plistlib,struct,shutil
 base=Path(__file__).resolve().parents[1]
@@ -8,14 +8,16 @@ exe=out/'MacOS/PokeTrail'
 for p in (res,exe.parent): p.mkdir(parents=True,exist_ok=True)
 plist=dict(CFBundleExecutable='PokeTrail',CFBundleIdentifier='space.poketrail.cursor',
            CFBundleName='PokéTrail',CFBundleDisplayName='PokéTrail',CFBundleIconFile='Trail.icns',
-           CFBundleInfoDictionaryVersion='6.0',CFBundlePackageType='APPL',CFBundleShortVersionString='2.3.7',
-           CFBundleVersion='237',CFBundleDevelopmentRegion='zh-Hans',CFBundleLocalizations=['zh-Hans'],
+           CFBundleInfoDictionaryVersion='6.0',CFBundlePackageType='APPL',CFBundleShortVersionString='3.0.0',
+           CFBundleVersion='300',CFBundleDevelopmentRegion='zh-Hans',CFBundleLocalizations=['zh-Hans'],
            LSMinimumSystemVersion='13.0',NSHighResolutionCapable=True,NSPrincipalClass='NSApplication',
            LSUIElement=True,NSSupportsAutomaticGraphicsSwitching=True,LSMultipleInstancesProhibited=True)
 (out/'Info.plist').write_bytes(plistlib.dumps(plist))
 for i in range(6):
-    for path in (base/'portable/models'/f'{i}.ptm',base/'checks/posters'/f'mini{i}.png'):
-        shutil.copyfile(path,res/path.name)
+    shutil.copyfile(base/'portable/models'/f'{i}.ptm',res/f'{i}.ptm')
+    (res/f'mini{i}.png').unlink(missing_ok=True)
+for i,dex in enumerate((393,133,385,587,495,722),6):
+    shutil.copyfile(base/'assets/catalog'/f'{dex}.png',res/f'mini{i}.png')
 # The ICO already contains original transparent PNGs. Only wrap the slices.
 ico=(base/'engine/poketrail.ico').read_bytes()
 icons={16:b'icp4',32:b'icp5',64:b'icp6',128:b'ic07',256:b'ic08'}

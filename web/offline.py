@@ -34,14 +34,13 @@ def inline_site(src):
     for name in history_files(src):
         html=html.replace('href="download/'+name+'"','href="./history/'+name+'"')
     html=html.replace('href="download/PokeTrail-','href="./PokeTrail-')
-    files={name:encoded(name) for name in ['lib/trail.wasm']+['models/%d.ptm'%i for i in range(6)]}
-    art=['']+[uri('art/pose%d.png'%i) for i in range(1,6)]
+    files={name:encoded(name) for name in ['lib/trail.wasm']+['models/%d.ptm'%i for i in range(12)]}
+    art=[uri('art/pose%d.png'%i) for i in range(12)]
     lib=read('lib/runtime.js')
     worker=lib+'\n;\n'+read('lib/hero.js')
     js='\n;\n'.join([
         'window.PT_FILES='+json.dumps(files),
         'window.PT_ART='+json.dumps(art),
-        'window.PT_ART[0]=document.querySelector(".poster").src',
         'try{window.PT_WORKER=URL.createObjectURL(new Blob(['+json.dumps(worker)+'],{type:"text/javascript"}))}catch{}',
         lib,read('site.js')])
     assert '</script' not in js.lower()
@@ -50,7 +49,13 @@ def inline_site(src):
     html=html.replace('</head>','<!--\n'+fonts+'\n-->\n</head>')
     assert all(p.startswith(('#','data:','./PokeTrail-','./history/PokeTrail-','https:')) for p in re.findall('(?:href|src)="([^"]+)"',html.split('<script>')[0]))
     assert html.count('href="./history/PokeTrail-')==6
-    assert 'window.PT_ART?' in js and html.count('href="./PokeTrail-')==4
+    assert 'window.PT_ART?' in js
+    links = re.findall(r'href="\./(PokeTrail-[^"]+\.zip)"', html.split('<script>')[0])
+    version = (src/'version.txt').read_text(encoding='ascii').strip()
+    expected = {f'PokeTrail-{version}-{os}.zip' for os in ('Windows', 'macOS')}
+    assert set(links) == expected | {'PokeTrail-Companions.zip'}
+    assert all(links.count(name) == 2 for name in expected)
+    assert links.count('PokeTrail-Companions.zip') == 1
     assert 'class="source-link" href="https://github.com/KAHAX/PokeTrail"' in html
     return html.encode('utf8')
 def main():
@@ -63,8 +68,8 @@ def main():
     (out/(base+'网页.html')).write_bytes(page)
     with zipfile.ZipFile(out/(base+'整站.zip'),'w',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
         z.writestr('index.html',page)
-        for platform in ('Windows','macOS','Source'):
-            name=base+platform+'.zip'
+        current = [base + label + '.zip' for label in ('Windows', 'macOS', 'Source')]
+        for name in current + ['PokeTrail-Companions.zip']:
             content=(src/'download'/name).read_bytes()
             assert hashlib.sha256(content).hexdigest()+'  '+name in (src/'download/SHA256SUMS.txt').read_text()
             (out/name).write_bytes(content)

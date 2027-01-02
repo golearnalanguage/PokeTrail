@@ -82,7 +82,7 @@ inline void cleanupWhenExited(DWORD pid,const wstring& worker){
 
 struct Handoff {
  wstring id,base,exe,worker;
- Handle ready,commit,cancel,active,visible,started,child;
+ Handle ready,commit,cancel,active,visible,minimized,started,child;
  bool committed=false;
  ~Handoff(){
   if(!committed&&child.h){
@@ -105,12 +105,18 @@ struct Handoff {
    DWORD error=GetLastError();h.reset(e);
    return e&&(!create||error!=ERROR_ALREADY_EXISTS);
   };
+  // Optional so a 2.x parent can still start this version or roll back.
+  if(!event(minimized,L".minimized"))minimized.reset();
   return event(ready,L".ready")&&event(commit,L".commit")&&event(cancel,L".cancel")&&
          event(active,L".active")&&event(visible,L".visible")&&event(started,L".started");
  }
- bool accept(bool running,bool open){
+ bool wasMinimized()const{
+  return minimized.h&&WaitForSingleObject(minimized.h,0)==WAIT_OBJECT_0;
+ }
+ bool accept(bool running,bool open,bool iconic=false){
   if(!child.h||WaitForSingleObject(child,0)!=WAIT_TIMEOUT||
-     (running&&!SetEvent(active))||(open&&!SetEvent(visible)))return false;
+     (running&&!SetEvent(active))||(open&&!SetEvent(visible))||
+     (open&&iconic&&minimized.h&&!SetEvent(minimized)))return false;
   return committed=!!SetEvent(commit);
  }
  Result prepare(const Bytes& data,const Package& expected,Progress& progress){

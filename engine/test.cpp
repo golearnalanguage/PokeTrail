@@ -142,6 +142,7 @@ int wmain(int argc,wchar_t** argv){
   else if(argc>1&&wstring(argv[1])==L"taskbar")taskbarcheck::run();
   else if(argc>1&&wstring(argv[1])==L"cards")taskbarcheck::siblings();
   else if(argc>1&&wstring(argv[1])==L"thumbnail")thumbnailQA();
+  else if(argc>1&&wstring(argv[1])==L"stream")streamQA();
   else if(argc>1&&wstring(argv[1])==L"flicker"){flickerReport();readingQA();trayQA();}
   else if(argc>1&&wstring(argv[1])==L"morph")morphPixelsQA();
   else if(argc>1&&wstring(argv[1])==L"panel")panelOrbitQA();

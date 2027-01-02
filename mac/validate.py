@@ -16,6 +16,12 @@ for i in range(6):
     raw=zlib.decompress(data[4:])
     assert len(raw)==int.from_bytes(data[:4],'little') and raw[:8]==b'TRAIL2M1'
     assert f'0x{zlib.crc32(raw):08x}u' in (base/'portable/assets.hpp').read_text()
+assert props['CFBundleShortVersionString']=='3.0.0'
+resources=contents/'Resources'
+assert {p.name for p in resources.iterdir()} == (
+    {f'{i}.ptm' for i in range(6)}|{f'mini{i}.png' for i in range(6,12)}|{'Trail.icns'})
+for i,dex in enumerate((393,133,385,587,495,722),6):
+    assert (resources/f'mini{i}.png').read_bytes()==(base/'assets/catalog'/f'{dex}.png').read_bytes()
 binary=(contents/'MacOS'/props['CFBundleExecutable']).read_bytes()
 u=struct.unpack_from
 assert u('>2I',binary)==(0xcafebabe,2)

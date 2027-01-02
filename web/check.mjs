@@ -42,11 +42,12 @@ function reading(i,rate,enabled,keep){
   previous=alpha
  }
 }
-for(let i=0;i<6;i++){
+for(let i=0;i<12;i++){
  const raw=inflateSync(read(join(root,'models/'+i+'.ptm')).subarray(4))
  let a=w.reserve(i,raw.length)
  new Uint8Array(w.memory.buffer,a,raw.length).set(raw)
  assert.equal(w.install(i),1)
+ assert.equal(w.residentExtra(),i<6?-1:i)
  let minX=1000,minY=1000,top=-1,right=-1,hit=0,shown=0
  const [l,y,k]=alignment[i],size=680*k
  const t0=performance.now()
@@ -54,8 +55,10 @@ for(let i=0;i<6;i++){
    const state=(j==31||j==88?1:0)|(j>=31&&j<63?2:0)|(j>=94&&j<115&&j%3==1?4:0)|(j==122?8:0)
    w.showcase(i,size,.045,Math.cos(j*.08),Math.sin(j*.09),state)
    const f=new Float32Array(w.memory.buffer,w.commands(),w.commandCount()*10),ints=new Int32Array(w.memory.buffer,w.commands(),w.commandCount()*10)
-   const src=Array.from(f.slice(4,8))
-   assert.equal(ints[0],6)
+   // Ground shadows and effects can be behind the model.
+   const sprite=ints.findIndex((op,k)=>k%10===0&&op===6)
+   assert.ok(sprite>=0,'Missing 3D model')
+   const src=Array.from(f.slice(sprite+4,sprite+8))
    const x0=384-l*size+src[0],y0=680*.459-y*size+src[1]
    const x1=x0+src[2],y1=y0+src[3]
    minX=Math.min(minX,x0);minY=Math.min(minY,y0);right=Math.max(right,x1);top=Math.max(top,y1)
@@ -85,7 +88,7 @@ for(let i=0;i<6;i++){
    reading(i,rate,false,false)
    for(let width of [310,720]){
     let n=62,mid=width/2,cy=165.6
-    const spacing=width===310?35:0
+    const spacing=width===310?50:0
     w.selectPet(i,mid-.73*n,cy,n,spacing)
     let dizzy=false,stagger=false,down=false,caught=-1,overlap=false
     for(let j=0;j<rate*7.25;j++){
@@ -119,6 +122,7 @@ for(let i=0;i<6;i++){
  console.log('species',i,'hero bounds',[minX,minY,right,top].map(Math.round),'ms',cost,'spin',spins,'/ 6')
  assert.equal(spins,6)
 }
+w.releaseExtra();assert.equal(w.residentExtra(),-1);assert.equal(w.selectPet(7,150,150,60,0),0)
 assert.deepEqual([...targets].sort(),[3,4,5])
 w.selectPet(1,142,166,62,0)
 for(let j=0;j<40;j++)w.followPet(142,166,1/60,540,350,7,8,62,56,1,0)
@@ -133,4 +137,4 @@ assert.equal(w.imageWidth(),0,'Second companion obscures preview controls')
 assert.ok(w.commandCount()>=4,'Missing live hotspot over controls')
 for(let k=0;k<30;k++)w.followPet(110,135,1/60,540,350,7,0,62,56,1,0)
 assert.ok(w.imageWidth()>0,'Companion did not return after leaving controls')
-console.log('PASS six species, showcase, 54 reading sequences, 36 continuous 3/4/5-lap falls and 36 hollow waiting cycles')
+console.log('PASS 12 species, showcase, 108 reading sequences, 72 continuous 3/4/5-lap falls and 72 hollow waiting cycles')

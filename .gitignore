@@ -33,6 +33,12 @@ secrets.json
 /release/
 /tools/
 /build/
+# Local distribution cache / signed companion payloads
+CompanionStore/
+*.ptp
+!/site/dist/download/companions/*.ptp
+/site/dist/download/PokeTrail-Companions.zip
+*.rig
 /checks/*
 !/checks/posters/
 /checks/posters/*

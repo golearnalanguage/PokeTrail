@@ -8,10 +8,10 @@ onmessage=async function({data:m}) {
      screen=new OffscreenCanvas(768,680);scene=TrailKit.preview(screen,runtime.api);
      postMessage({type:'ready'});
    }else if(m.type==='install'){
-     runtime.install(m.i,m.bytes);postMessage({type:'installed',i:m.i});
+     runtime.install(m.i,m.bytes);postMessage({type:'installed',seq:m.seq,i:m.i});
    }else if(m.type==='paint'){
      scene(m);
-     const frame=screen.transferToImageBitmap();postMessage({type:'done',i:m.i,frame},[frame]);
+     const frame=screen.transferToImageBitmap();postMessage({type:'done',seq:m.seq,i:m.i,frame},[frame]);
    }
  }catch(e){postMessage({type:'fail',message:String(e)})}
 };

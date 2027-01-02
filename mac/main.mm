@@ -4,7 +4,9 @@
 #include "pinfilter.h"
 #include "frame_budget.h"
 #include "system_prompt.h"
-#import "update.h"
+#import "companions.h"
+#include "../engine/pacing.hpp"
+#include "../engine/pages.hpp"
 using namespace trail;
 using namespace pt;
 
@@ -48,11 +50,13 @@ using namespace pt;
 @public
  Showcase demo;
  LiveScene example;
- BOOL previewMode;
+ BOOL previewMode,placeholder;
  float elapsed,caught;
  int speciesID;
  double last;
- BOOL tapped;
+ BOOL tapped,pressing,moved;
+ double downAt;
+ NSPoint pressPoint;
  int spin;
 }
 -(void)preview:(NSButton*)sender;
@@ -60,25 +64,48 @@ using namespace pt;
 @implementation Cover
 -(BOOL)isFlipped{return YES;}
 -(void)preview:(NSButton*)sender{
- previewMode=YES;elapsed=0;caught=-1;last=0;tapped=NO;spin=0;
+ if(placeholder)return;
+ previewMode=YES;elapsed=0;caught=-1;last=0;pressing=tapped=NO;spin=0;
  example.pet.dizzy.turns.dice=uint32_t(uint64_t(now()*1.e7));
  example.pet.screen=rect(0,0,556,184);
  example.reset(speciesID,228,101,68);
  [self setNeedsDisplay:YES];
 }
--(void)mouseDown:(NSEvent*)event{previewMode=NO;tapped=YES;}
+-(void)mouseDown:(NSEvent*)event{
+ if(placeholder)return;
+ previewMode=NO;pressing=YES;moved=NO;
+ pressPoint=[[self window]mouseLocationOutsideOfEventStream];downAt=now();
+}
+-(void)mouseDragged:(NSEvent*)event{
+ if(!pressing)return;
+ auto p=[[self window]mouseLocationOutsideOfEventStream];
+ double x=p.x-pressPoint.x,y=p.y-pressPoint.y;
+ if(x*x+y*y>sq(Pet::dragSlop))moved=YES;
+}
+-(void)mouseUp:(NSEvent*)event{
+ if(!pressing)return;
+ [self mouseDragged:event];
+ tapped=!placeholder&&!moved&&now()-downAt<Pet::holdThreshold;
+ pressing=NO;[self setNeedsDisplay:YES];
+}
+-(void)rightMouseDown:(NSEvent*)event{
+ if(placeholder||speciesID!=Snivy)return;
+ previewMode=NO;spin|=16;[self setNeedsDisplay:YES];
+}
 -(void)scrollWheel:(NSEvent*)event{
+ if(placeholder)return;
  previewMode=NO;
  double d=[event scrollingDeltaY];if(!d)d=[event scrollingDeltaX];
  if(abs(d)>.01)spin=d>0?4:8;
 }
 -(void)drawRect:(NSRect)dirty{
- if(!valid(speciesID)||!model(speciesID).nb)return;
+ if(!known(speciesID))return;
  NSRect frame=[self bounds];
  auto ctx=[[NSGraphicsContext currentContext] CGContext];
  C c=themes[speciesID].paper;
  CGContextSetRGBFillColor(ctx,((c>>16)&255)/255.,((c>>8)&255)/255.,(c&255)/255.,1);
  CGContextFillRect(ctx,frame);
+ if(placeholder||!model(speciesID).nb)return;
  auto p=[self convertPoint:[[self window] mouseLocationOutsideOfEventStream] fromView:nil];
  double d=[[self window]backingScaleFactor];
  double t=now();float dt=last?float(t-last):.01f;last=t;
@@ -94,7 +121,8 @@ using namespace pt;
  }
  BOOL near=p.x>=0&&p.y>=0&&p.x<frame.size.width&&p.y<frame.size.height;
  float x=near?float((p.x-252)/258.):0,y=near?float((p.y-90)/117.):0;
- demo.show(speciesID,float(136*d),dt,x,y,spin|(tapped?1:0)|((near&&([NSEvent pressedMouseButtons]&1))?2:0));tapped=NO;spin=0;
+ BOOL holding=pressing&&(moved||t-downAt>=Pet::holdThreshold)&&([NSEvent pressedMouseButtons]&1);
+ demo.show(speciesID,float(136*d),dt,x,y,spin|(tapped?1:0)|(holding?2:0));tapped=NO;spin=0;
  CGContextSetRGBFillColor(ctx,.11,.08,.03,.10);
  double origin=speciesID==Pika?252:278;
  CGContextFillEllipseInRect(ctx,CGRectMake(origin-57,151,114,13));
@@ -188,8 +216,17 @@ static bool loadingIcon(NSImage* icon,NSPoint spot){
  TrailView* overlay;
  Cover* portraitView;
  NSTextField *sizeText,*speedText,*distanceText,*detail;
- NSButton *pets[6],*checks[5],*use,*updateButton;
- NSMenuItem *names[6],*enableItem,*loginItem,*updateItem,*recordingItem;
+ PartnerStrip pages;
+ double stripTime;
+ NSButton *pets[Total],*checks[5],*use,*updateButton,*installPack,*removePack,*replay;
+ NSTextField *packTitle,*packInfo;
+ int homePet,browsing;
+ catalog::Status packState;
+ CompanionPacing pacing;
+ packs::Handle packJob,readerJob;
+ NSOperationQueue* packQueue;
+ BOOL packReport;
+ NSMenuItem *names[Total],*enableItem,*loginItem,*updateItem,*recordingItem;
  NSTimer *updateTimer,*latestTimer;
  BOOL checking,manualCheck,hasSymbol,installing;
  NSURLSessionDownloadTask* requestTask;
@@ -219,6 +256,13 @@ static bool loadingIcon(NSImage* icon,NSPoint spot){
  R monitor;
 }
 -(void)refill;
+-(void)save;
+-(void)process:(int)i task:(catalog::Task)task;
+-(int)selection;
+-(void)layoutPages;
+-(void)turnPage:(id)sender;
+-(void)displayLibrary;
+-(void)prepareLibrary:(NSView*)base;
 -(void)updatePointer;
 -(void)schedule:(int)fps;
 -(void)tick:(NSTimer*)timer;
@@ -267,7 +311,8 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
 }
 -(void)manualUpdate:(id)sender{
  if(closing||manualCheck||installing)return;
- manualCheck=YES;
+ manualCheck=YES;packReport=YES;
+ if(checking)[self process:-1 task:catalog::Task::Refresh];
  if(!checking)[self checkVersion:nil];
 }
 -(void)requestUpdate:(NSData*)signedFeed package:(releases::Package)package{
@@ -305,7 +350,13 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  [latestTimer invalidate];latestTimer=nil;
  checking=YES;
  [self updateCaption:@"检查中…"];
+ [self process:-1 task:catalog::Task::Refresh];
+#ifdef TRAIL_LOCAL
+ if(!manualCheck){checking=NO;[self updateCaption:@"检查并更新"];}
+ [self scheduleVersionCheck:86400.];
+#else
  [self requestUpdate:nil package:releases::Package{}];
+#endif
 }
 -(void)updateFailed:(NSString*)reason{
  if(closing)return;
@@ -365,12 +416,12 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  menuRow(menu,@"打开伙伴面板",self,@selector(show:));
  enableItem=menuRow(menu,@"启用桌面指针",self,@selector(toggle:));
  [menu addItem:[NSMenuItem separatorItem]];
- for(int i=0;i<Count;i++){
+ for(int i=0;i<Total;i++){
   names[i]=menuRow(menu,species(i),self,@selector(choose:),i);[names[i]setImage:portrait(i,24)];
  }
  [menu addItem:[NSMenuItem separatorItem]];
  loginItem=menuRow(menu,@"登录时自动启用",self,@selector(login:));
- recordingItem=menuRow(menu,@"允许录屏显示伙伴",self,@selector(toggleRecording:));
+ recordingItem=menuRow(menu,@"允许录屏显示伙伴（串流显示）",self,@selector(toggleRecording:));
  menuRow(menu,@"打开系统登录项…",self,@selector(openLogin:));
  updateItem=menuRow(menu,@"检查并更新",self,@selector(manualUpdate:));
  menuRow(menu,@"退出并还原指针",self,@selector(quit:));
@@ -380,19 +431,39 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  panel=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,596,492)
   styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable
   backing:NSBackingStoreBuffered defer:NO];
- [panel setReleasedWhenClosed:NO];[panel setTitle:@"PokéTrail  2.3.7   ·   宝可梦 3D 指针"];[panel setDelegate:self];[panel center];
+ [panel setReleasedWhenClosed:NO];
+#ifdef TRAIL_LOCAL
+ [panel setTitle:@"PokéTrail  3.0.0   ·   本地版"];
+#else
+ [panel setTitle:@"PokéTrail  3.0.0   ·   宝可梦 3D 指针"];
+#endif
+ [panel setDelegate:self];[panel center];
  auto base=[panel contentView];
  portraitView=[[Cover alloc]initWithFrame:NSMakeRect(20,289,556,184)];[base addSubview:portraitView];
- auto replay=[NSButton buttonWithTitle:@"转晕彩蛋" target:portraitView action:@selector(preview:)];
+ replay=[NSButton buttonWithTitle:@"转晕彩蛋" target:portraitView action:@selector(preview:)];
  [replay setFrame:NSMakeRect(470,427,95,29)];[replay setFont:[NSFont systemFontOfSize:12.5]];
- [base addSubview:replay];
- for(int i=0;i<Count;i++){
-  auto b=[[NSButton alloc]initWithFrame:NSMakeRect(18+i*94,193,89,84)];
+ [base addSubview:replay];[self prepareLibrary:base];
+ // The gallery is always one row. Only this viewport slides, leaving
+ // the live preview, settings and all AppKit hit targets in place.
+ NSView* strip=[[NSView alloc]initWithFrame:NSMakeRect(49,193,498,84)];
+ [strip setWantsLayer:YES];[[strip layer]setMasksToBounds:YES];[base addSubview:strip];
+ pages.reset([self selection]);
+ for(int d:{-1,1}){
+  NSString* label=d<0?@"上一页伙伴":@"下一页伙伴";
+  NSImage* mark=[NSImage imageWithSystemSymbolName:d<0?@"chevron.left":@"chevron.right" accessibilityDescription:label];
+  auto arrow=[NSButton buttonWithTitle:@"" target:self action:@selector(turnPage:)];
+  [arrow setTag:d];[arrow setImage:mark];[arrow setImagePosition:NSImageOnly];
+  [arrow setToolTip:label];[arrow setFrame:NSMakeRect(d<0?12:550,217,34,36)];
+  [base addSubview:arrow];
+ }
+ for(int i=0;i<Total;i++){
+  auto b=[[NSButton alloc]initWithFrame:NSMakeRect(0,0,79,84)];
   [b setBezelStyle:NSBezelStyleRegularSquare];[b setButtonType:NSButtonTypePushOnPushOff];
   [b setImage:portrait(i,49)];[b setImagePosition:NSImageAbove];
   [b setTag:i];[b setTitle:species(i)];[b setTarget:self];[b setAction:@selector(choose:)];
-  [b setFont:[NSFont systemFontOfSize:13.]];[base addSubview:b];pets[i]=b;
+  [b setFont:[NSFont systemFontOfSize:12.]];[strip addSubview:b];pets[i]=b;
  }
+ [self layoutPages];
  sizeText=caption(base,@"伙伴大小",NSMakeRect(22,160,174,21),13,true);
  speedText=caption(base,@"跟随速度",NSMakeRect(214,160,174,21),13,true);
  distanceText=caption(base,@"指针间距",NSMakeRect(406,160,174,21),13,true);
@@ -453,11 +524,7 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  [d setBool:!prefs.effects forKey:@"simple"];[d setBool:!prefs.autoFade forKey:@"disableAutoFade"];
 }
 -(void)refill{
- int i=prefs.theme;
- for(int j=0;j<Count;j++){
-  [pets[j]setState:i==j?NSControlStateValueOn:NSControlStateValueOff];
-  [names[j]setState:i==j?NSControlStateValueOn:NSControlStateValueOff];
- }
+ [self displayLibrary];
  [sizeText setStringValue:[NSString stringWithFormat:@"伙伴大小   %d pt",prefs.size]];
  [speedText setStringValue:[NSString stringWithFormat:@"跟随速度   %d%%",prefs.power]];
  [distanceText setStringValue:[NSString stringWithFormat:@"指针间距   +%d pt",prefs.distance]];
@@ -469,19 +536,15 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
  NSString* label=running?@"暂停桌面指针":@"启用桌面指针";
  [use setTitle:label];[enableItem setTitle:label];
  NSString* note=!running?@"点击启用后，伙伴会跟随鼠标。":prefs.keep?@"正在跟随系统指针":!cursor.hidden?@"系统保留了原指针，伙伴继续跟随。":@"桌面已启用。关闭窗口后可从菜单栏管理。";
+ if([self selection]!=prefs.theme)note=[NSString stringWithFormat:running?@"桌面伙伴  ·  %@":@"当前伙伴  ·  %@",species(prefs.theme)];
  if(loginStatus==SMAppServiceStatusRequiresApproval)note=@"请前往系统设置，允许 PokéTrail 在登录时打开。";
- [detail setStringValue:note];portraitView->speciesID=i;
+ [detail setStringValue:note];
 }
 -(void)settingsChanged{
  immediate=true;lastMove=now();
  [self save];[self refill];
 }
--(void)choose:(id)sender{
- int next=int([sender tag]);if(!valid(next))return;
- if(!pt::load(next)){notify(@"无法读取伙伴",@"请保留完整的 PokeTrail.app，重新解压后再试。");[self refill];return;}
- prefs.theme=next;portraitView->previewMode=NO;portraitView->tapped=YES;
- [self settingsChanged];
-}
+#include "collection.h"
 -(void)adjust:(NSSlider*)sender{
  int n=int(round([sender doubleValue]));
  if([sender tag]==2)prefs.distance=clamp(n,0,MaxDistance);
@@ -684,8 +747,14 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
   if(asleep){[self schedule:2];return;}
   double t=now();
   bool visible=[panel isVisible]&&![panel isMiniaturized];
-  bool previewing=visible&&portraitView->previewMode;
-  if(visible&&t-lastPose>=(previewing?.014:[[NSApplication sharedApplication]isActive]?.031:.095)){
+  if(pages.moving()){
+   pages.advance(float(t-stripTime));stripTime=t;
+   [self layoutPages];
+  }
+  bool previewing=visible&&(pages.moving()||portraitView->previewMode||portraitView->pressing||
+     portraitView->demo.attack.active()||portraitView->demo.rotation.active()||portraitView->demo.gestures.active());
+  if(portraitView)portraitView->demo.effects=prefs.effects;
+  if(visible&&!portraitView->placeholder&&t-lastPose>=(previewing?.014:[[NSApplication sharedApplication]isActive]?.031:.095)){
    lastPose=t;[portraitView setNeedsDisplay:YES];
   }
   if(!running){[self schedule:previewing?60:visible?30:3];return;}
@@ -727,17 +796,19 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
   world.pet.cfg.theme=prefs.theme;world.pet.cfg.distance=prefs.distance;
   // Position, pointer shape, visibility and physics run on every tick.
   auto& pet=world.pet;
+  bool switched=pacing.id!=prefs.theme;
+  pet.body.reducedSamples=pacing.prepare(prefs.theme,refresh,float(prefs.size)*dpi);
   world.advance(p,dt,monitor,options,pin==7?0:pin,float(prefs.size),float(prefs.power));
   bool busy=t-lastMove<.94||buttons||pet.wheel.active()||pet.dizzy.active()||
     pet.path.movingHome||pet.letter.changing()||pet.activeDetail();
   bool idle=!busy&&pet.idle>1.1f&&pet.anim.type==Act::None&&pet.pace<.012f&&
     abs(pet.path.yaw.v)<.12f&&pet.sparks.empty()&&(pet.nap<=0||pet.nap>1.6f);
-  bool force=reset||!shown||immediate||pin!=drawnPin||options!=drawnFlags||
+  bool force=reset||switched||!shown||immediate||pin!=drawnPin||options!=drawnFlags||
     dpi!=drawnScale||monitor.left!=drawnScreen.left||
     monitor.top!=drawnScreen.top||monitor.right!=drawnScreen.right||monitor.bottom!=drawnScreen.bottom;
-  auto mode=budget.plan(t,refresh,idle,pet.nap>1.6f,force,
+  auto mode=budget.plan(t,pacing.target(),idle,pet.nap>1.6f,force,
     !buttons&&!pet.dizzy.separated&&!pet.wheel.active()&&pet.anim.type==Act::None);
-  [self schedule:busy?refresh:visible?60:40];lastTick=t;lastPoint=p;
+  [self schedule:busy?pacing.target():visible?60:40];lastTick=t;lastPoint=p;
   if(shown)[self presentContact];
   if(mode==FrameBudget::Hold||(mode==FrameBudget::Reuse&&paintedMarks))return;
   immediate=false;
@@ -754,7 +825,9 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
     mark.visibility=min(mark.visibility,smooth(33.f,75.f,room));
     paintedMarks|=mark.visibility>0;
    }
+   double rasterStart=optional(prefs.theme)?now():0;
    world.draw(dpi,true);
+   if(rasterStart)pacing.sample(now()-rasterStart,busy);
    overlay->tx=-x;overlay->ty=y+span;
   }
   auto prior=[layer frame];
@@ -769,16 +842,34 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
 }
 -(void)applicationDidFinishLaunching:(NSNotification*)notification{
  auto d=[NSUserDefaults standardUserDefaults];
- prefs.theme=clamp(int([d integerForKey:@"species"]),0,5);
+ browsing=-1;homePet=Pika;
+ prefs.theme=int([d integerForKey:@"species"]);
+ if(!known(prefs.theme))prefs.theme=Pika;
  if([d objectForKey:@"size"])prefs.size=clamp(int([d integerForKey:@"size"]),Smallest,Biggest);
  prefs.distance=clamp(int([d integerForKey:@"distance"]),0,MaxDistance);
  if([d objectForKey:@"power"])prefs.power=clamp(int([d integerForKey:@"power"]),0,100);
  prefs.keep=[d boolForKey:@"keep"];prefs.outline=![d boolForKey:@"noBorder"];
  prefs.effects=![d boolForKey:@"simple"];prefs.autoFade=![d boolForKey:@"disableAutoFade"];
- if(!pt::load(prefs.theme)){
+ for(int i=0;i<Count;i++)if(!pt::load(i)){
   if(upgrade::restartDir&&!upgrade::restored){upgrade::marker(upgrade::restartDir,@"failed");[self quit:nil];return;}
   notify(@"无法读取 3D 模型",@"请重新解压整个下载包，将 PokeTrail.app 拖入“应用程序”后打开。");[self quit:nil];return;}
+ packs::scan(packState);
+ if(valid(prefs.theme))homePet=prefs.theme;
+ else{
+  auto i=prefs.theme;
+  if(packState.present(i)){
+   packs::Job load(i,catalog::Task::Load,packState.installed[i]);load.local();
+   if(load.rig)library.active=std::move(load.rig);
+   else packState.completed(i,catalog::Task::Load,load.error,{});
+  }
+  if(!library.active){prefs.theme=homePet;browsing=i;[self save];}
+ }
  [self prepareMenu];[self preparePanel];[self prepareLayer];[self refill];
+ if(packState.invalidBundle)notify(@"伙伴离线包",@"目录校验失败，请重新下载并完整解压。");
+ if(!packState.pending.empty()){
+  auto first=packState.pending.front();packState.pending.pop_front();
+  [self process:first.id task:first.task];
+ }
  [self scheduleVersionCheck:4.8];
  auto center=[[NSWorkspace sharedWorkspace]notificationCenter];
  [center addObserver:self selector:@selector(frontChanged:) name:NSWorkspaceDidActivateApplicationNotification object:nil];
@@ -792,13 +883,13 @@ static NSTextField* caption(NSView* base,NSString* s,NSRect r,double pt,bool maj
   if(upgrade::restartFlags&1)[self begin];
   if((upgrade::restartFlags&2)||upgrade::restored)[self show:nil];
   upgrade::marker(upgrade::restartDir,@"started");
-  [self updateCaption:upgrade::restored?@"已恢复原版本":@"已更新至 2.3.7"];
+  [self updateCaption:upgrade::restored?@"已恢复原版本":@"已更新至 3.0.0"];
   if(upgrade::restored)notify(@"未能启用新版",@"已恢复之前的 PokéTrail。请检查应用程序文件夹的权限或系统提示。");
  }else if([d boolForKey:@"enabled"]||[[SMAppService mainAppService]status]==SMAppServiceStatusEnabled)[self begin];
  else [self show:nil];
 }
 -(void)applicationWillTerminate:(NSNotification*)notification{
- closing=YES;[latestTimer invalidate];latestTimer=nil;[requestTask cancel];[self endRequest];[updateTimer invalidate];updateTimer=nil;[timer invalidate];timer=nil;[self end];
+ closing=YES;if(packJob)packJob->cancelled=true;if(readerJob)readerJob->cancelled=true;[latestTimer invalidate];latestTimer=nil;[requestTask cancel];[self endRequest];[updateTimer invalidate];updateTimer=nil;[timer invalidate];timer=nil;[self end];
  cursor.shutdown();
  [[[NSWorkspace sharedWorkspace]notificationCenter]removeObserver:self];
 }

@@ -10,7 +10,7 @@ struct Paint {
  ComPtr<ID2D1RenderTarget> rt;
  ComPtr<ID2D1SolidColorBrush> brush;
  ComPtr<ID2D1StrokeStyle> softLine,boltLine;
- array<ComPtr<ID2D1Bitmap>,14> layers;
+ array<ComPtr<ID2D1Bitmap>,16+Extra> layers;
  std::map<unsigned,ComPtr<IDWriteTextFormat>> type;
  std::map<std::pair<unsigned,wstring>,ComPtr<IDWriteTextLayout>> textCache;
  float scale=1,opacity=1;

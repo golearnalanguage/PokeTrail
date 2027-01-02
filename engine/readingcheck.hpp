@@ -2,6 +2,40 @@
 #include "qa.hpp"
 #include "preferences.hpp"
 namespace trail {
+// Inspect the real Windows capture flag on our own hidden overlay only.
+// Cursor writes, input and screen presentation stay inside the test sandbox.
+inline void streamQA(){
+ if(!captureExclusionAvailable()){printf("SKIP capture exclusion unavailable on this Windows build\n");return;}
+ for(int launch=0;launch<2;launch++){
+  Desktop overlay;Settings s;s.size=50;
+  probe::lastSurface=nullptr;
+  auto frames=[](){
+   int goal=probe::frame+4;
+   double end=seconds()+4;
+   while(probe::frame<goal&&seconds()<end)Sleep(1);
+   require(probe::frame>=goal,"no capture test frames");
+  };
+  overlay.configure(s);overlay.start(nullptr);overlay.enable(true);frames();
+  HWND layer=probe::lastSurface;
+  auto check=[&](bool allow){
+   double end=seconds()+3;
+   while(overlay.recordingMode()!=int(allow)&&seconds()<end)Sleep(1);
+   require(overlay.recordingMode()==int(allow),"capture menu state mismatch");
+   DWORD value=0;
+   require(layer&&layer==probe::lastSurface&&GetWindowDisplayAffinity(layer,&value),"capture surface unavailable");
+   require(value==(allow?WDA_NONE:WDA_EXCLUDEFROMCAPTURE),"capture policy disagrees with menu");
+  };
+  check(false);
+  overlay.toggleRecording();frames();check(true);
+  s.theme=1;s.outline=false;overlay.configure(s);frames();check(true);
+  overlay.enable(false);overlay.toggleRecording();check(false);
+  overlay.toggleRecording();check(true);overlay.enable(true);frames();check(true);
+  overlay.toggleRecording();frames();check(false);
+  // Leave the override on at shutdown. A new process must default to hidden.
+  overlay.toggleRecording();frames();check(true);overlay.shutdown();
+ }
+ printf("PASS real overlay capture flags: hidden on launch, stream on/off, partner change, pause, resume and restart\n");
+}
 inline void thumbnailQA(){
  using Strip=TaskPreview;
  require(Strip::match(L"XamlExplorerHostIslandWindow",true)&&!Strip::match(L"TaskListThumbnailWnd",true)&&
@@ -307,7 +341,10 @@ inline void explorerQA(){
  };
  for(int i:{Minimize,Close,ThemeMode,CheckUpdate,ShowDizzy,Apply,ToggleOutline,ToggleEffects,
             ToggleKeep,ToggleLogin,ToggleAutoFade})panel(middle(u.box(i)),1);
- for(int i=First;i<=Last;i++)panel(middle(u.box(i)),1);
+ for(int op:{PrevPage,NextPage})panel(middle(u.box(op)),1);
+ for(int i=First;i<=Last;i++){
+  u.pages.reset(i-First);panel(middle(u.box(i)),1);
+ }
  for(int i:{DistanceBar,StrengthBar,SizeBar})panel(middle(u.box(i)),3);
  panel({93,30},0);panel(middle(u.box(Stage)),0);panel(middle(u.sample),2);
  panel({u.sample.left,middle(u.sample).y},3);panel({middle(u.sample).x,u.sample.top},4);

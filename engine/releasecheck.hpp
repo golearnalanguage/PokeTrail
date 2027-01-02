@@ -114,7 +114,7 @@ inline void parkingQA(){
 inline void spacingQA(){
  int n=0;
  float error=0,run=100;
- for(int id=0;id<Count;id++)for(int hz:{60,144})for(int px:{32,50,62,112})for(int extra:{8,16,24,MaxDistance}){
+ for(int id=0;id<Count;id++)for(int hz:{60,144})for(int px:{32,50,62,112})for(int extra:{8,16,24,35,MaxDistance}){
   Pet baseline,spaced;
   baseline.cfg.theme=spaced.cfg.theme=id;
   baseline.cfg.size=spaced.cfg.size=px;
@@ -152,10 +152,10 @@ inline void spacingQA(){
  require(error<.24f&&run>.67f,"incorrect rest or follow gap");
  Studio u;u.tick(.02f);R box=u.box(DistanceBar);
  u.press(middle(box),1,false);u.release(middle(box),1);
- require(u.cfg.distance==18,"spacing centre");
- u.wheel(1);require(u.cfg.distance==20,"spacing wheel");
+ require(u.cfg.distance==25,"spacing centre");
+ u.wheel(1);require(u.cfg.distance==27,"spacing wheel");
  u.press({box.right-1,middle(box).y},1,false);u.release({box.right-1,middle(box).y},1);
- require(u.cfg.distance==35,"full spacing");
+ require(u.cfg.distance==MaxDistance,"full spacing");
  bool tab=false;for(int j=0;j<24;j++){u.keyboardStep(false);tab|=u.focus==DistanceBar;}
  require(tab,"keyboard cannot reach distance");
 }
@@ -224,12 +224,12 @@ inline void transientQA(){
 }
 inline void versionQA(){
  using namespace releases;
- require(parse("2.3.7\n",6)==current&&parse("2.3.6",5)<current&&parse("2.3.5",5)<current&&parse("2.3.4",5)<current&&parse("2.3.3",5)<current&&parse("2.3.2",5)<current&&parse("2.3.1",5)<current&&parse("2.3.0",5)<current&&parse("2.2.1",5)<current&&parse("2.3.8\r\n",7)>current&&parse("2.2.0",5)<current&&parse("2.1.1",5)<current&&parse("2.1.0",5)<current&&parse("2.0.99",6)<current,"update ordering");
- for(auto s:{"","<html>","v2.2.1","2.1","-2.1.0","2.1.0.3","2.1.000","2.1.0\nbad","1000.1.1","2.3.8 https://example.invalid"})
+ require(parse("3.0.0\n",6)==current&&parse("2.3.8",5)<current&&parse("2.3.7",5)<current&&parse("2.3.6",5)<current&&parse("2.3.5",5)<current&&parse("2.3.4",5)<current&&parse("2.3.3",5)<current&&parse("2.3.2",5)<current&&parse("2.3.1",5)<current&&parse("2.3.0",5)<current&&parse("2.2.1",5)<current&&parse("3.0.1\r\n",7)>current&&parse("2.2.0",5)<current&&parse("2.1.1",5)<current&&parse("2.1.0",5)<current&&parse("2.0.99",6)<current,"update ordering");
+ for(auto s:{"","<html>","v2.2.1","2.1","-2.1.0","2.1.0.3","2.1.000","2.1.0\nbad","1000.1.1","3.0.1 https://example.invalid"})
   require(!parse(s,strlen(s)),"invalid version accepted");
  Studio u;int clicked=0;u.onUpdate=[&](){clicked++;};
  for(bool dark:{false,true}){
-  u.cfg.night=dark;u.cfg.distance=14;u.newer=dark?label(parse("2.3.8",5)):L"";
+  u.cfg.night=dark;u.cfg.distance=14;u.newer=dark?label(parse("3.0.1",5)):L"";
   u.tick(.02f);V point=middle(u.box(CheckUpdate));u.press(point,1,false);u.release(point,1);
   Paint g;Surface surf;surf.create(g,720,634);g.begin();u.render(g);check(g.end());
   snap(dark?L"../checks/update-ready.png":L"../checks/update-idle.png",surf);
@@ -240,14 +240,14 @@ inline void versionQA(){
  require(u.updateLabel(22.61)==L"检查并更新","latest confirmation did not reset");
  u.confirmLatest(22.3);require(u.latestVisible(23.),"repeat check did not restart confirmation");
  u.checking=true;require(u.updateLabel(23.)==L"检查中…","confirmation hid recheck");
- u.checking=false;u.newer=L"2.3.8";require(u.updateLabel(23.)==L"一键更新 2.3.8","confirmation hid newer release");
+ u.checking=false;u.newer=L"3.0.1";require(u.updateLabel(23.)==L"一键更新 3.0.1","confirmation hid newer release");
  u.newer.clear();
  for(bool dark:{false,true}){
   u.cfg.night=dark;u.confirmLatest(seconds()-.4);
   Paint frame;Surface sample;sample.create(frame,720,634);frame.begin();u.render(frame);check(frame.end());
   snap(dark?L"../checks/latest-dark.png":L"../checks/latest-light.png",sample);
  }
- u.checking=true;u.download=64;u.newer=L"2.3.8";
+ u.checking=true;u.download=64;u.newer=L"3.0.1";
  require(u.updateLabel()==L"下载中 64%","download label");
  Paint progress;Surface sample;sample.create(progress,720,634);progress.begin();u.render(progress);check(progress.end());
  snap(L"../checks/update-progress.png",sample);

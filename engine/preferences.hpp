@@ -18,7 +18,7 @@ struct PreferencesFile {
   int size,speed,theme,outline,effects,legacyNap,keep,night;
   if(fscanf(f,"PokeTrail 1\nsize=%d\nspeed=%d\nspecies=%d\noutline=%d\neffects=%d\nnap=%d\nkeep=%d\nnight=%d",
        &size,&speed,&theme,&outline,&effects,&legacyNap,&keep,&night)==8){
-   cfg.size=clamp(size,Smallest,Biggest);cfg.power=clamp(speed,0,100);cfg.theme=clamp(theme,0,Count-1);
+   cfg.size=clamp(size,Smallest,Biggest);cfg.power=clamp(speed,0,100);cfg.theme=known(theme)?theme:Pika;
    cfg.outline=outline!=0;cfg.keep=keep!=0;cfg.effects=effects!=0;cfg.night=night!=0;
    int distance=0,autoFade=1;
    if(fscanf(f,"\ndistance=%d",&distance)==1)cfg.distance=clamp(distance,0,MaxDistance);

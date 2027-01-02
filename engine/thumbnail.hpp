@@ -216,6 +216,19 @@ public:
    };
    if(!axis(tipX-l,r-tipX,reach.left,reach.right,side,hx,n,x)||
       !axis(tipY-t,b-tipY,reach.top,reach.bottom,rows,hy,h,y))return false;
+   // At high DPI a long tail and maximum spacing can leave more
+   // transparent padding than the cursor budget allows. Keep every
+   // occupied pixel and the hotspot; trim only the unused margins.
+   if(n*h>maxArea){
+    auto trim=[](int& span,int& pos,int other,int before,int after){
+     int available=(maxArea/other)&~31;
+     if(available<before+after+3)return false;
+     span=available;
+     pos=clamp(pos,before+1,span-after-2);
+     return true;
+    };
+    if(!trim(h,y,n,tipY-t,b-tipY)&&!trim(n,x,h,tipX-l,r-tipX))return false;
+   }
   }else{
    if(side<=n+64)smallFrames=0;
    if(side>=n&&(side<=n+64||++smallFrames<90))n=side;

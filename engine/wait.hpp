@@ -67,8 +67,8 @@ struct Waiting {
  void look(View& view,int id,float weight,float size,float& ground)const{
   if(weight<.001f)return;
   auto& d=view.detail;
-  constexpr float rhythm[]={1.06f,.90f,.86f,.96f,.83f,1.18f};
-  constexpr float head[]={.44f,.48f,.28f,.40f,.47f,.085f};
+  constexpr float rhythm[]={1.06f,.90f,.86f,.96f,.83f,1.18f,1.1f,1.02f,.819f,1.17f,.925f,.808f};
+  constexpr float head[]={.44f,.48f,.28f,.40f,.47f,.085f,.47f,.57f,.34f,.49f,.403f,1.01f};
   // Look, hold, then check the opposite side. Shoulders and ears trail
   // the gaze. The second cycle mirrors the first without a phase seam.
   float t=age*rhythm[id];
@@ -87,7 +87,7 @@ struct Waiting {
   view.yaw+=weight*body*(id==Karp?.095f:id==Bulb?.22f:.155f);
   d.headPitch+=weight*(-.125f*perk+.115f*nod-.058f*abs(gaze));
   d.headRoll+=weight*(.107f*gaze+.092f*(gaze-body));
-  view.roll+=weight*body*(id==Mew?.087f:.031f);
+  view.roll+=weight*body*(hovering(id)?.087f:.031f);
   view.tailYaw-=.20f*weight*after;
   d.earTilt+=.165f*weight*(gaze-after);
   for(int j=0;j<2;j++){
@@ -99,12 +99,12 @@ struct Waiting {
   if(id==Karp){
    d.fin+=weight*(.46f*perk+.28f*step);
    d.slap+=weight*.26f*step;
-  }else if(id==Mew){
+  }else if(hovering(id)){
    ground-=size*weight*(.045f*perk-.028f*nod);
    for(int j=0;j<7;j++)d.curl[j]+=.13f*weight*scan(t-.23f-.062f*j);
   }else{
    d.paw+=weight*(id==Turtle?.66f:.32f)*step;
-   int foot=(id==Bulb?2:0)+(k>2?1:0);
+   int foot=(onFourFeet(id)?2:0)+(k>2?1:0);
    d.toe[foot]+=Vec{.009f*body,-.018f,.031f}*(weight*step);
    d.flex[foot]-=.132f*weight*step;
    if(id==Ember)d.curl[3]+=.22f*weight*sin(t*5.2f);

@@ -115,6 +115,9 @@ inline void reelStep(Pet& m,int n,float hz,int scene,bool small,Trim phase={}){
  auto p=reelPath(t,scene,small);
  if(!n){
   m.reset(p);m.sinceGlance=0;
+  // Match the quiet variant at both ends. A skill cannot start midway
+  // through this pre-recorded loop's final dizzy recovery.
+  if(small)m.gestures.visit=1;
   // This looping recording replays the same five-lap example. Match
   // the leading breathing pose to the time left after the last input.
   m.dizzy.turns.dice=0x51f15e;
@@ -131,7 +134,7 @@ inline void reelStep(Pet& m,int n,float hz,int scene,bool small,Trim phase={}){
   // stay on the real simulation clock throughout both captures.
   // The last pause uses the same leading ear and paw as the first.
   // Choose its idle variation while the pet is fully tucked.
-  if(n==int(hz*3)){m.life.turn=6;m.life.side=1;}
+  if(n==int(hz*3)){m.life.turn=6;m.life.side=1;m.gestures.visit=1;}
   float w=smooth(2.81f,3.41f,t)-smooth(2.81f,3.41f,t-dt);
   m.time+=phase.time*w;
   if(m.id==Mew)m.fly=cycle(m.fly+phase.fly*w);

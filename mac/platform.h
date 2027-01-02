@@ -3,6 +3,7 @@
 // cross-compile the two slices when the host has no Apple developer tools.
 #ifndef PT_CROSS
 #import <Cocoa/Cocoa.h>
+#import <QuartzCore/CALayer.h>
 #import <ServiceManagement/ServiceManagement.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <Security/Security.h>
@@ -76,6 +77,7 @@ void CGImageRelease(CGImageRef);
 }
 @class NSApplication,NSArray,NSData,NSString,NSBundle,NSButton,NSCursor,NSEvent,NSImage,NSWindow,NSView,NSFont,NSColor,NSMenu,NSMenuItem,NSStatusItem,NSNotification,NSError,NSTimer,NSURL,NSUserDefaults,NSGraphicsContext,NSScreen;
 extern "C" {
+NSString* NSHomeDirectory(void);
 extern NSString* const NSWorkspaceWillSleepNotification;
 extern NSString* const NSWorkspaceDidActivateApplicationNotification;
 extern NSString* const NSWorkspaceDidWakeNotification;
@@ -121,7 +123,13 @@ __attribute__((objc_root_class))
 -(const void*)bytes;
 -(BOOL)isEqualToData:(NSData*)other;
 @end
+@interface NSOperationQueue:NSObject
++(NSOperationQueue*)mainQueue;
+-(void)addOperationWithBlock:(void (^)(void))block;
+-(void)setMaxConcurrentOperationCount:(NSInteger)n;
+@end
 @interface NSFileManager:NSObject
+-(BOOL)createDirectoryAtPath:(NSString*)path withIntermediateDirectories:(BOOL)parents attributes:(id)attributes error:(NSError**)error;
 +(instancetype)defaultManager;
 -(BOOL)removeItemAtPath:(NSString*)path error:(NSError**)error;
 @end
@@ -179,7 +187,7 @@ int proc_pidpath(int,void*,unsigned int);
 +(instancetype)requestWithURL:(NSURL*)url cachePolicy:(NSUInteger)policy timeoutInterval:(double)seconds;
 @end
 const NSUInteger NSURLRequestReloadIgnoringLocalCacheData=1;
-const NSUInteger NSImageLeft=2;
+const NSUInteger NSImageOnly=1,NSImageLeft=2;
 @interface NSURLResponse:NSObject
 -(NSURL*)URL;
 @end
@@ -240,6 +248,7 @@ enum : unsigned {kCGWindowListOptionOnScreenOnly=1,kCGWindowListExcludeDesktopEl
 -(CGContextRef)CGContext;
 @end
 @interface NSColor:NSObject
++(NSColor*)blackColor;
 +(NSColor*)clearColor;
 +(NSColor*)secondaryLabelColor;
 +(NSColor*)labelColor;
@@ -250,6 +259,7 @@ enum : unsigned {kCGWindowListOptionOnScreenOnly=1,kCGWindowListExcludeDesktopEl
 +(NSFont*)systemFontOfSize:(double)s;
 @end
 @interface NSImage:NSObject
+-(instancetype)initWithCGImage:(CGImageRef)image size:(NSSize)size;
 -(instancetype)initWithContentsOfFile:(NSString*)path;
 +(instancetype)imageWithSystemSymbolName:(NSString*)name accessibilityDescription:(NSString*)label;
 -(void)setSize:(NSSize)size;
@@ -257,7 +267,13 @@ enum : unsigned {kCGWindowListOptionOnScreenOnly=1,kCGWindowListExcludeDesktopEl
 -(NSData*)TIFFRepresentation;
 -(CGImageRef)CGImageForProposedRect:(NSRect*)rect context:(NSGraphicsContext*)context hints:(id)hints;
 @end
+@interface CALayer:NSObject
+-(void)setMasksToBounds:(BOOL)value;
+@end
 @interface NSView:NSObject
+-(void)setWantsLayer:(BOOL)value;
+-(CALayer*)layer;
+-(void)setHidden:(BOOL)hidden;
 -(instancetype)initWithFrame:(NSRect)rect;
 -(void)setNeedsDisplay:(BOOL)redraw;
 -(NSRect)bounds;
@@ -305,6 +321,7 @@ enum : unsigned {kCGWindowListOptionOnScreenOnly=1,kCGWindowListExcludeDesktopEl
 -(void)setContinuous:(BOOL)b;
 @end
 @interface NSMenuItem:NSObject
+-(void)setHidden:(BOOL)hidden;
 -(instancetype)initWithTitle:(NSString*)name action:(SEL)action keyEquivalent:(NSString*)key;
 +(NSMenuItem*)separatorItem;
 -(void)setTarget:(id)t;
